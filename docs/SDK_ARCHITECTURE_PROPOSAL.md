@@ -1,7 +1,7 @@
 # SDK architecture proposal
 
-Status: draft for review. No SDK code has been written.
-Date: 2026-12-25. Branch: `feature/sdk-foundation` at `1e42846`.
+Status: direction approved with amendments (2026-12-25). **Implemented: milestone M0 only** (§14); everything else here is still a proposal.
+Branch: `feature/sdk-foundation`. §2 describes the repository as it was at `1e42846`, before M0.
 
 Every requirement or choice below is marked where the difference matters:
 
@@ -18,16 +18,17 @@ Contents: [1 Summary](#1-executive-summary) · [2 Audit](#2-existing-repository-
 Build one pure-Python distribution with a **pure evaluator at its centre** and everything else around it.
 
 - The evaluator is a function of files: cases + saved results (+ optional corpus inventory and human reviews) → report. It never imports the runtime, providers or deployment code, and never opens a network connection.
-- The only mandatory dependency is **Pydantic**. The CLI uses `argparse`. The HTTP server (`uvicorn`) and the live model client (`anthropic`) are extras.
-- The runtime is a thin wrapper around a plain function, plus a small ASGI app that any ASGI host can mount. No web framework.
-- Deployment drives the `docker` and `gcloud` command-line tools. Cloud Run is the proposed first target.
+- The only mandatory dependency is **Pydantic**. The CLI uses `argparse`. The HTTP server and live model clients are optional.
+- The runtime is a thin wrapper around a plain function, plus an ASGI app that any ASGI host can mount (handwritten or Starlette, decided in M3).
+- Render Free is the proposed first cloud target, to be verified in M4. Groq's free tier is the proposed first live model, Ollama a possible local alternative.
+- **The project costs nothing to build, run or learn from** (§3).
 - Requires Python 3.12+.
 
 Three things must be settled before the schemas are frozen, because deterministic checks cannot work without them:
 
 1. **Abstention is an explicit field** (`abstained: true/false`) reported by the evaluated system. The evaluator does not guess it from answer text.
 2. **A wrong answer is only machine-detectable if the case says what to look for** (`must_include` / `must_not_include`). Everything else is human review.
-3. **Evidence IDs are versioned document or chunk IDs** (`travel-policy@2026-03`), so an outdated document is a different ID from the current one.
+3. **Evidence IDs are opaque document or chunk IDs**, declared per dataset. Version them (for example `travel-policy@2026-03`), so an outdated document is a different ID from the current one.
 
 ---
 
@@ -63,7 +64,7 @@ All SDK functionality: schemas, evaluator, runtime, providers, CLI, deployment, 
 | 6 | Correct abstention is required, but no field says whether the system abstained. | `abstained` field (§8.1). |
 | 7 | Root `LICENSE` applies to `sdk/`; README says everything else retains copyright. So users **cannot legally reuse the example code**, including `standalone-eval`. | License `examples/` under Apache 2.0. Needs both owners. |
 | 8 | "Held-out" cases in a public repository are not blind. | Treat as "not used while tuning", and say so in the docs. |
-| 9 | Week 5 "workflow adapter" and §9 "SDK runtime provider" are undefined. | Ask (§15). |
+| 9 | Week 5 "workflow adapter" and §9 "SDK runtime provider" are undefined. | Adapter: the application handler integrated with the SDK runtime (approved). Provider: ask (§15). |
 | 10 | `plan.md` §10, in a public repository, says unnamed local Cycls projects supplied patterns. | SDK work uses public references only. Both owners should confirm that sentence is intended to be public. |
 | 11 | No kickoff date is recorded, so "Week N" is not anchored. The scaffold commit (2026-12-22) suggests this is week 1 (inference). | Record the date in the decision log. |
 
@@ -92,6 +93,16 @@ All SDK functionality: schemas, evaluator, runtime, providers, CLI, deployment, 
 
 **Priority:** evaluator, then runtime, then deployment.
 
+### 3.1 Permanent constraint: zero cost
+
+Neither developer nor any student should have to spend money to complete the supported core workflow. This covers development, inference, evaluation, deployment, CI, hosting, storage and course exercises.
+
+- No paid subscriptions or API usage, expiring credits or trials, automatic overages, or supported path that needs billing activated.
+- Free tiers are acceptable only where hitting a limit stops the service instead of charging.
+- The core workflow (evaluate, run locally, fake provider) needs no account at all.
+- A live provider or cloud target is optional for learners and must satisfy the rules above when its milestone verifies it. If none does, the milestone ships without one.
+- This governs our project, examples and learning path. The SDK stays provider-agnostic; users may integrate paid services.
+
 ---
 
 ## 4. Architectural decisions and trade-offs
@@ -102,12 +113,12 @@ All SDK functionality: schemas, evaluator, runtime, providers, CLI, deployment, 
 | D2 | Evaluator is pure and file-based; calling an app is a separate `capture` step | Works with any stack; scoring saved results is reproducible | Two steps for live apps |
 | D3 | Pydantic only in core | Validates untrusted JSONL with precise errors; exports JSON Schema for non-Python producers | One compiled dependency (`pydantic-core`) |
 | D4 | `argparse`, not Typer/Rich | Four commands; keeps the base install minimal | More boilerplate, plainer output |
-| D5 | Own small ASGI app, not FastAPI | Two routes; mountable in FastAPI, Starlette and other ASGI hosts | We own body limits, error mapping and lifespan |
+| D5 | No FastAPI. Handwritten ASGI or optional Starlette, **decided in M3** | Weigh maintenance and correctness when there is code to judge | One decision still open |
 | D6 | Unknown fields are rejected in all schemas; free-form data goes in `metadata` | A typo such as `expected_evidnce` must not silently turn a check into "not applicable" | New fields need a schema version bump |
 | D7 | Six explicit outcome states, never `NaN` | Missing data must not look like success (§8.3) | More verbose reports |
 | D8 | No composite score | A single number hides a must-abstain failure behind good recall | Users read per-metric results |
 | D9 | The runtime never retries a handler | Retrying can repeat side effects | Callers own retries |
-| D10 | Shell out to `docker` and `gcloud` | No cloud libraries; users can run the same commands by hand | Needs the tools installed; `doctor` checks |
+| D10 | Drive Docker through its CLI and Render through its documented interfaces | No cloud libraries | Details verified in M4 |
 | D11 | Rust, if shipped, is a separate distribution (`applied-ai-native`) imported optionally | Switching the main package to maturin would affect every install and the pure-Python fallback | Two artifacts to release |
 
 ### 4.1 Reference implementations
@@ -139,11 +150,11 @@ sdk/
 │   ├── config.py
 │   ├── cli.py               # argparse; imports subcommand code lazily
 │   ├── runtime.py           # App, RunResult, run context
-│   ├── _asgi.py             # HTTP adapter
+│   ├── _asgi.py             # HTTP adapter (form decided in M3)
 │   ├── _logging.py
 │   ├── providers/
 │   │   ├── __init__.py      # Provider, ModelRequest, ModelResponse, FakeProvider
-│   │   └── anthropic.py     # needs applied-ai[anthropic]
+│   │   └── groq.py          # M4
 │   ├── evaluation/
 │   │   ├── __init__.py      # public names only
 │   │   ├── schema.py
@@ -158,7 +169,7 @@ sdk/
 │   └── deployment/
 │       ├── __init__.py      # Target protocol, DeploymentRecord
 │       ├── docker.py
-│       └── cloud_run.py
+│       └── render.py        # M4
 ├── tests/{unit,integration}/
 ├── tests/fixtures/          # domain-neutral, includes the four seeded faults
 └── native/                  # week 11 only
@@ -185,9 +196,9 @@ flowchart TD
     CFG --> PYD
     PROV[providers] --> ERR
     PROV --> RT
-    PROV -. extra: anthropic .-> ANT[(anthropic SDK)]
+    PROV -. M4 .-> GROQ[(Groq free tier)]
     RT -. extra: serve .-> UVI[(uvicorn)]
-    DEP -. subprocess .-> TOOLS[(docker, gcloud)]
+    DEP -. M3, M4 .-> TOOLS[(Docker, Render)]
     APP[your application] --> EVAL
     APP --> RT
     APP --> PROV
@@ -201,17 +212,17 @@ Rules, enforced by a test: `evaluation` imports only the standard library, Pydan
 
 **Public:** names in `__all__` of `applied_ai`, `applied_ai.evaluation`, `applied_ai.providers`, `applied_ai.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
 
-All examples below are **proposed and do not run yet**. The domain is deliberately generic.
+Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`.
 
 ### 7.1 Evaluate saved results
 
 ```python
-from applied_ai.evaluation import Corpus, Dataset, ResultSet, evaluate
+from applied_ai.evaluation import evaluate, load_corpus, load_dataset, load_results
 
-report = evaluate(
-    Dataset.load("cases.jsonl"),
-    ResultSet.load("baseline.jsonl"),
-    corpus=Corpus.load("corpus.json"),   # optional
+report = evaluate(                          # M1; the loaders are implemented
+    load_dataset("cases.jsonl"),
+    load_results("baseline.jsonl"),
+    corpus=load_corpus("corpus.json"),      # optional
     k=5,
 )
 print(report.summary())
@@ -225,8 +236,8 @@ report.save("reports/baseline")          # report.json and report.md
 ```python
 from applied_ai.evaluation import compare
 
-baseline = evaluate(dataset, ResultSet.load("baseline.jsonl"), k=5)
-candidate = evaluate(dataset, ResultSet.load("candidate.jsonl"), k=5)
+baseline = evaluate(dataset, load_results("baseline.jsonl"), k=5)
+candidate = evaluate(dataset, load_results("candidate.jsonl"), k=5)
 diff = compare(baseline, candidate)      # refuses mismatched dataset, k or metrics
 print(diff.regressed)                    # [(case_id, metric), ...]
 ```
@@ -287,22 +298,16 @@ print(run.run_id, run.output, run.latency_ms)
 
 `def` and `async def` handlers are both accepted (`invoke` / `ainvoke`). `http_timeout_s` applies only to HTTP requests; in-process calls are not timed out (§9.1).
 
-### 7.5 Offline provider
+### 7.5 Offline provider (implemented, M0)
 
 ```python
 from applied_ai.providers import FakeProvider, ModelRequest
 
-provider = FakeProvider(replies={"What is the limit?": "The limit is 40."}, default="I don't know.")
+provider = FakeProvider({"What is the limit?": "The limit is 40."}, default="I don't know.")
 reply = provider.generate(ModelRequest(prompt="What is the limit?"))
 ```
 
-No randomness, clock or network. The live adapter has the same method:
-
-```python
-from applied_ai.providers.anthropic import AnthropicProvider
-
-provider = AnthropicProvider(model="claude-opus-5-5", timeout_s=60)
-```
+No randomness, clock or network. A live adapter (M4) implements the same `generate` method, with its model name supplied by configuration.
 
 ### 7.6 Run locally
 
@@ -318,16 +323,6 @@ $ applied-ai run service:app --input request.json    # one call, no server
 
 ### 7.7 Deploy
 
-```toml
-# applied-ai.toml (no secrets)
-[deploy]
-target = "cloud-run"
-service = "triage"
-project = "my-project"
-region = "europe-west1"
-secrets = { ANTHROPIC_API_KEY = "anthropic-api-key:latest" }   # secret store references
-```
-
 ```console
 $ applied-ai doctor
 $ applied-ai deploy up
@@ -335,7 +330,7 @@ $ applied-ai deploy rollback
 $ applied-ai deploy down
 ```
 
-The command line is the deployment interface; a Python deploy API is [later].
+Shape only. Configuration keys and behaviour are designed in M4 against Render's documentation (§10.3). The command line is the deployment interface; a Python deploy API is [later].
 
 ### 7.8 Integrate with an existing application
 
@@ -354,7 +349,7 @@ def create_ticket(body: dict):
 
 ### 7.9 Exceptions
 
-`AppliedAIError` → `ConfigError` (names the setting), `SchemaError` (file, line, field), `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
+Implemented: `AppliedAIError` → `SchemaError` (file, line, field). Added with their milestones: `ConfigError` (names the setting), `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
 
 ### 7.10 Configuration
 
@@ -365,7 +360,7 @@ Precedence: arguments > environment > `applied-ai.toml` > defaults.
 | `APPLIED_AI_TIMEOUT_SECONDS` | HTTP request timeout |
 | `APPLIED_AI_LOG_LEVEL`, `APPLIED_AI_LOG_FORMAT` | `text` or `json` |
 | `APPLIED_AI_PROVIDER`, `APPLIED_AI_MODEL` | For apps that choose a provider from config |
-| `ANTHROPIC_API_KEY` | Read by the Anthropic SDK; the SDK never logs or stores it |
+| `GROQ_API_KEY` | M4. Never logged or stored |
 | `PORT` | Set by the hosting platform |
 
 No automatic `.env` loading: use the shell, `docker --env-file` or the platform. Validation errors must not echo values (Pydantic's `hide_input_in_errors`), and secrets are never printed by `doctor`.
@@ -391,54 +386,82 @@ flowchart LR
     REP --> CMP[compare]
 ```
 
-### 8.1 Schemas, version 1
+### 8.1 Schemas, version 1 (draft, implemented in M0)
 
-JSONL; the first line is a header.
+JSONL; the first line is a header. `applied-ai eval schema` prints the JSON Schema.
 
 **Dataset**
 
 ```json
 {"kind": "dataset", "schema_version": 1, "dataset_id": "handbook", "dataset_version": "3"}
 {"id": "q-001", "query": "How many leave days carry over?", "scenario": "outdated_document", "split": "dev",
- "expected": {"behavior": "answer", "evidence": ["leave@2026"], "citations": ["leave@2026"],
+ "expected": {"behavior": "answer", "escalate": false, "evidence": ["leave@2026"], "citations": ["leave@2026"],
               "answer": "Five days.", "answer_checks": {"must_include": ["five"], "must_not_include": ["ten"]}},
  "notes": "An older version says ten."}
 ```
 
-(Wrapped here for reading; each record is one line.)
-
-- `behavior`: `answer` | `abstain` | null. Ambiguous cases that should go to a person are labelled `abstain`, with the distinction in `scenario`. See open decision O3.
-- **null means unlabelled; an empty list means "none expected".**
-- `split`: `dev` | `heldout`. Label corrections bump `dataset_version`.
+(Wrapped here for reading; each record is one line.) `split` is `dev` or `heldout`. Both headers may declare `evidence_granularity` (`document` or `chunk`); differing declarations are incompatible, and an omitted one is reported as not checked. Evidence IDs stay opaque: nothing parses them. Identifiers may not contain control or bidirectional override characters, and models are as strict in Python as from files.
 
 **Results**
 
 ```json
-{"kind": "results", "schema_version": 1, "system": {"name": "my-rag", "version": "1"}, "settings": {"top_k": 5}}
-{"case_id": "q-001", "answer": "Ten days.", "abstained": false,
+{"kind": "results", "schema_version": 1, "system": {"name": "my-rag", "version": "1"},
+ "dataset": {"id": "handbook", "version": "3", "fingerprint": "sha256:<64 hex digits>"}, "settings": {"top_k": 5}}
+{"case_id": "q-001", "answer": "Ten days.", "abstained": false, "escalated": false,
  "retrieved": [{"id": "leave@2024", "rank": 1, "score": 0.82}],
  "citations": ["leave@2024"], "latency_ms": 840, "usage": {"input_tokens": 900, "output_tokens": 30}}
 ```
 
-Optional per record: `retrieved[].text`, `usage.cost_usd`, `error`, `run_id`, `metadata`. Ranks start at 1 and are unique within a record.
+Optional per record: `retrieved[].text`, `usage.cost_usd`, `error`, `run_id`, `metadata`. Ranks are integers from 1 and unique within a record; one ID may appear at several ranks (chunks of one document).
 
-**Corpus inventory:** `{"schema_version": 1, "corpus_version": "2026-12-01", "ids": ["leave@2024", "leave@2026"]}`
+**Corpus inventory:** `{"kind": "corpus", "schema_version": 1, "corpus_version": "2026-12-01", "ids": ["leave@2024", "leave@2026"]}`
 
-**Reviews** (human judgments): `case_id`, `result_sha256`, `correctness`, `grounding` (`pass`/`fail`), `reviewer`, `note`. The hash covers the answer, citations, and retrieved IDs and text, so an old correctness or grounding judgment cannot apply after the answer or its evidence changes.
+**Reviews** (M2): `case_id`, `result_sha256`, `correctness`, `grounding` (`pass`/`fail`), `reviewer`, `note`. The hash covers the answer, citations, and retrieved IDs and text, so a judgment goes stale when the answer or its evidence changes.
 
-**Input validation:** duplicate IDs, unknown case IDs in results, duplicate ranks and unsupported versions are errors with file and line. A case with **no result** is allowed and counted as `error`, so dropping hard cases cannot improve a rate.
+#### Labels: missing is not empty
 
-### 8.2 Deterministic metrics
+| Field | null / omitted | `[]` |
+|---|---|---|
+| `expected.evidence` | not labelled | no evidence exists for this query |
+| `expected.citations` | not labelled | nothing should be cited |
+| result `retrieved`, `citations` | not recorded | the system retrieved / cited nothing |
+
+`expected.citations` are citations that **must** appear. They are not assumed complete unless `citations_exhaustive: true`. `[]` is always exhaustive.
+
+#### Abstention and escalation are independent
+
+`behavior` (`answer` | `abstain`) and `escalate` (true | false) are separate labels, matched by the separate result fields `abstained` and `escalated`. A system may abstain without escalating, or answer and escalate. The evaluator knows nothing about what escalation does.
+
+#### Dataset identity
+
+- The input fingerprint is `sha256:` + SHA-256 of the UTF-8 JSON array of `[case id, query, metadata]` triples, sorted by ID, with object keys sorted, no extra whitespace and non-ASCII unescaped. `eval check` prints it, so producers need not compute it.
+- It covers **what the system receives**: `query` and `metadata` are generation inputs. Labels, `notes`, `scenario`, `split`, granularity and case order are evaluation-only, so correcting a label does not require rerunning a live system. The corpus belongs to the system under test and is not part of it.
+- Labels are covered separately: the first reports (M1) record a label fingerprint, including evidence granularity, and `compare` (M2) requires both to match.
+
+| Status | When | `eval check` | Release gates (M2) |
+|---|---|---|---|
+| `verified` | ID and fingerprint match, declared version matches, no unknown case IDs | exit 0 | evaluated |
+| `unverified` | no dataset block or no fingerprint, and nothing contradicts | warning, exit 0 | **fail** |
+| `incompatible` | ID, version, fingerprint or declared granularity differs, or an unknown case ID | error, exit 2 | refused |
+
+**Validation:** unknown fields, duplicate IDs or JSON keys, duplicate ranks, NaN or infinite numbers, unsupported versions, empty files and contradictory records are errors naming file, line and field, without echoing values. A case with **no result** is allowed (warning) and will score as `error`, so dropping hard cases cannot improve a rate.
+
+### 8.2 Deterministic metrics (M1)
 
 Let `E` be expected evidence IDs, `Rk` the distinct retrieved IDs with rank ≤ k, `R` all retrieved IDs, `C*` expected citations, `C` actual citations.
 
 | Metric | Definition | Passes when | Not applicable when |
 |---|---|---|---|
 | `evidence_recall@k` | `\|E ∩ Rk\| / \|E\|` | score = 1 | `E` null or empty |
-| `expected_citations` | `\|C* ∩ C\| / \|C*\|` | score = 1 | `C*` null or empty |
+| `citation_coverage` | `\|C* ∩ C\| / \|C*\|` | score = 1 | `C*` null or empty |
+| `unexpected_citations` | count of `C \ C*` | count = 0 | `C*` null, or non-empty and not exhaustive (count shown, not judged) |
+| `citation_precision` | `\|C ∩ C*\| / \|C\|` | score = 1 | not exhaustive, `C*` empty, or `C` empty |
 | `citations_retrieved` | every ID in `C` is in `R` | true | `C` empty |
 | `abstention` | `abstained == (behavior == "abstain")` | true | `behavior` null |
+| `escalation` | `escalated == escalate` | true | `escalate` null |
 | `answer_checks` | all `must_include` present and no `must_not_include` present, after Unicode NFKC, case folding and whitespace collapsing | true | no checks on the case |
+
+A result field that a metric needs but that is `null` gives `unknown`, not `not_applicable`.
 
 - Abstention failures are reported in two counts: **guessed** (should abstain, answered) and **over-abstained**.
 - `answer_checks` is a label-driven string check. Reports call it that, **not** "correctness": it can miss a wrong answer that contains the right word, and reject a right paraphrase.
@@ -456,7 +479,7 @@ Let `E` be expected evidence IDs, `Rk` the distinct retrieved IDs with rank ≤ 
 | `error` | Missing result, system error, or metric exception |
 | `needs_review` | Needs a human |
 
-Reports show counts of every state per metric and per scenario. **Applicable** means every state except `not_applicable`. `rate = pass / applicable`, shown beside its counts, so `error`, `unknown` and `needs_review` lower it. `min_pass_rate` uses this rate, and `max_failures` counts every applicable case that did not pass, so missing or crashed results cannot clear a gate. With 20–30 cases, no significance tests or intervals: counts and individual failures are the evidence.
+Reports show counts of every state per metric and per scenario. **Applicable** means every state except `not_applicable`. `rate = pass / applicable`, shown beside its counts, so `error`, `unknown` and `needs_review` lower it. `min_pass_rate` uses this rate, and `max_failures` counts every applicable case that did not pass. Gates also fail closed (§8.5). With 20–30 cases, no significance tests or intervals: counts and individual failures are the evidence.
 
 ### 8.4 Diagnostics
 
@@ -467,9 +490,10 @@ Rules apply per case, and per missing evidence ID, so several can fire. A missin
 | Expected ID not in the supplied inventory | `coverage_gap` | Not indexed, or the label has a typo. Check the ingestion log. |
 | Expected ID in the inventory, not in `Rk` | `retrieval_miss` | Retrieval or filtering. Shows returned IDs and ranks, and notes if it appeared below k. |
 | Expected ID not in `Rk`, **no inventory** | `retrieval_or_coverage` (undetermined) | Supply the inventory to separate the two. |
-| `E` non-empty, `E ⊆ Rk`, and citations, answer checks or review fail, or over-abstained | `generation_or_citation` | Check context assembly and answer constraints. |
+| `E` non-empty, `E ⊆ Rk`, and citation metrics, answer checks or review fail, or over-abstained | `generation_or_citation` | Check context assembly and answer constraints. |
 | `E` null or empty, and citations, answer checks or review fail (not an abstention case) | `answer_failure` (undetermined) | Retrieval was not assessed. Label the expected evidence to separate the causes. |
 | Should abstain, `abstained = false` | `abstention_failure` | Guessing. Shows the answer; test the review path. |
+| `escalated` differs from `escalate` | `escalation_mismatch` | Check the hand-off condition. |
 | Labelled behaviour but `abstained = null`, or evidence expected but `retrieved` is null | `insufficient_data` | Record the missing field. |
 
 Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed facts, hypothesis, next experiment, and how to rerun the case. Rerunning takes two steps, because scoring saved results cannot show the effect of a change: regenerate that case (`capture(dataset, my_rag, system=..., case_ids=["q-001"])`, or the producer's own tooling), then `applied-ai eval run … --case q-001`. Wording is always "likely", never a proven cause.
@@ -480,14 +504,14 @@ Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed 
 |---|---|---|
 | Current policy absent from corpus | `coverage_gap` | Inventory, `E` |
 | Indexed but not in top results | `retrieval_miss` | Inventory, `E` |
-| Right source, wrong answer or citation | `generation_or_citation` | `C*` or `answer_checks` |
+| Right source, wrong answer or citation | `generation_or_citation` | `E`, plus `C*` or `answer_checks` |
 | Guess on unanswerable question | `abstention_failure` | `behavior`, `abstained` |
 
 ### 8.5 Comparison and gates
 
 `compare` joins by case ID and requires the same dataset ID, version and content hash, evaluator version, metric versions and k. Otherwise it refuses with the reason. A different corpus inventory is allowed (it may be the change under test) and is noted. Output: per case and metric `regressed` (`pass` to `fail`, `unknown` or `error`), `improved` (any of those three to `pass`), `unchanged`, or `changed_state` (any other change, including to or from `needs_review`), with per-scenario counts. A candidate that crashes on a previously passing case is therefore a regression.
 
-Gates are a small TOML file, agreed **before** looking at candidate results [plan]. Numbers here are placeholders:
+Gates are a small TOML file, agreed **before** looking at candidate results [plan]. Specified now, implemented in M2. Numbers are placeholders:
 
 ```toml
 [[gate]]
@@ -501,10 +525,23 @@ metric = "evidence_recall"
 min_pass_rate = 0.80
 
 [[gate]]
-max_regressions = 0         # applies when a baseline is given
+max_regressions = 0         # needs a baseline
 ```
 
-A gate that matches no cases **fails**.
+Gates fail closed:
+
+| Condition | Outcome |
+|---|---|
+| Unknown gate key or metric name; rate outside 0–1; negative or non-integer count; no gates in the file | exit 2 |
+| Results `incompatible` with the dataset, or baseline scored on different labels, k or metric versions | exit 2 |
+| Results `unverified` | gate fails |
+| A gate needs a baseline and none is given | gate fails |
+| A gate matches zero applicable cases | gate fails |
+| Partial evaluation (`--case` or any subset) | gates refused: never a release result |
+| Any missing result, system error or metric error among the gated cases | gate fails, whatever the threshold |
+| Any `unknown` or `needs_review` among the gated cases, including a stale review | gate fails |
+
+There is no override flag.
 
 ### 8.6 Reproducibility and CI
 
@@ -534,8 +571,8 @@ Reports contain queries and answers. Retrieved text is included only with an exp
 | Failures | HTTP errors return `{run_id, error: <category>}`; no tracebacks or exception text to clients |
 | Logging | Standard `logging`; nothing configured on import; JSON format in `run`. Fields: run ID, app version, outcome, latency, model, token usage. Payloads and answers are not logged by default |
 | Cost | Recorded only when a provider reports it. No built-in price table |
-| HTTP | `POST /invoke`, `GET /health` (not `/healthz`: Cloud Run advises [avoiding paths ending in `z`](https://docs.cloud.google.com/run/docs/known-issues)). Health makes no model call. Request body size limit |
-| Auth | None built in. Deploy private by default (§10.3) |
+| HTTP | `POST /invoke`, `GET /health`, which makes no model call. Request body size limit |
+| Auth | None in M3 (local). A public deployment needs endpoint protection (§10.3) |
 
 ### 9.2 Providers
 
@@ -545,18 +582,19 @@ class Provider(Protocol):
 ```
 
 - `ModelRequest`: `prompt`, `system`, `max_tokens`. No sampling parameters, which not all models accept.
-- `ModelResponse`: `text`, `model` (the one that actually served), `stop_reason`, `usage`.
-- Async is a second method (`agenerate`) on the two shipped providers, added when an async consumer exists.
+- `ModelResponse`: `text`, `model` (the one that actually served), `stop_reason`, `input_tokens`, `output_tokens` (null when not reported).
+- Async is a second method (`agenerate`), added when an async consumer exists.
 - Retrieval, tools, streaming and structured output are not in the interface. Applications needing them use the vendor SDK directly; the runtime does not require a `Provider`.
 
-**First live adapter [rec]: Anthropic**, through the official [`anthropic`](https://pypi.org/project/anthropic/) SDK. Confirm at kickoff (O5). Adapter notes, from Anthropic's current API guidance, to re-verify at implementation:
+**Providers [approved]:**
 
-- The model is explicit configuration; examples use `claude-opus-5-5`.
-- The SDK already retries (default 2) and has a 10-minute default timeout. Set the timeout explicitly and add no second retry loop. Worst-case wall time is about timeout × 3.
-- Check `stop_reason` before reading text: a refusal or `max_tokens` truncation is not a normal answer.
-- Server-side fallback for refusals is the vendor's recommendation for this model; enable it and record the serving model, since it can differ from the requested one.
+| Provider | Role | When |
+|---|---|---|
+| `FakeProvider` | Default, offline | M0 (done) |
+| Groq free tier | Proposed first live provider | M4 |
+| Ollama | Possible local, no-account alternative | [later] |
 
-A second provider is required before advertising portability [plan].
+To verify at M4, from official pages: that the free plan needs no payment method, current limits, and which model is available then. No model name is hardcoded. Groq's [rate limits page](https://console.groq.com/docs/rate-limits) says limits are per organization and excess requests get HTTP 429 with `retry-after`; it does not say whether a card is required. A limit error must surface as a clear `ProviderError`, never an unbounded retry. A second live provider is required before advertising portability [plan].
 
 ---
 
@@ -566,12 +604,12 @@ A second provider is required before advertising portability [plan].
 
 | Command | Purpose |
 |---|---|
-| `applied-ai doctor [--target docker\|cloud-run]` | Python version, config validity, extras, tools on PATH, login and permissions where checkable. Offline unless a target is given |
+| `applied-ai doctor [--target docker\|render]` | Python version, config validity, extras, tools on PATH, login and permissions where checkable. Offline unless a target is given |
 | `applied-ai run MODULE:APP [--port N \| --input FILE]` | Local server or single call |
-| `applied-ai eval check CASES [RESULTS]` | Validate files |
+| `applied-ai eval check CASES [RESULTS] [--corpus F]` | Validate files (implemented) |
 | `applied-ai eval run CASES RESULTS [--corpus F] [--reviews F] [--k 5] [--gates F] [--baseline F] [--case ID] [--out DIR]` | Score |
 | `applied-ai eval compare BASELINE_REPORT CANDIDATE_REPORT [--gates F]` | Compare saved reports |
-| `applied-ai eval schema` | Print JSON Schema for producers in other languages |
+| `applied-ai eval schema [dataset\|results\|corpus]` | Print JSON Schema (implemented) |
 | `applied-ai deploy up\|rollback\|down` | Deploy, revert, clean up |
 
 `MODULE:APP` imports and executes user code, which is expected for local tools.
@@ -580,24 +618,29 @@ A second provider is required before advertising portability [plan].
 
 `run` serves on `127.0.0.1` by default; containers bind `0.0.0.0` explicitly. A documented Dockerfile (owned by the user, not generated): slim Python 3.12 base, install the built wheel with `[serve]`, non-root user, `applied-ai run`. No secrets in the image; `.dockerignore` excludes `.env`.
 
-### 10.3 Cloud adapter
+### 10.3 Cloud target (M4)
 
-**Proposed target: Google Cloud Run** (decision O4 depends on who owns the account and budget). Reasons: runs any container, scales to zero, revisions give rollback, and there is a [monthly free tier](https://cloud.google.com/run/pricing) (request-based: 180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests; image storage is billed separately). Trade-offs: needs a billing account and several IAM roles. Alternatives: Fly.io, Render, AWS App Runner (not compared in detail).
+**Proposed: Render Free web service**, to be re-verified in M4. From Render's documentation on 2026-12-25:
 
-`deploy up`:
+| Concern | Verified | Consequence |
+|---|---|---|
+| Limits ([free](https://render.com/docs/free)) | 750 instance hours per workspace per month; suspended when used up | Enough for exercises; document it |
+| Cost | Bandwidth and build overages **can be billed if a payment method is on file**; without one, services are suspended or builds disabled | **Rule: never add a payment method.** Confirm none is required to sign up |
+| Cold starts | Spins down after 15 idle minutes; about a minute to wake | Health checks and clients need long first-request timeouts |
+| Storage | Ephemeral; no persistent disk | The runtime stores nothing locally it cannot lose |
+| Restrictions | One instance, no shell or one-off jobs; may restart at any time | No background work |
+| Health ([docs](https://render.com/docs/health-checks)) | HTTP path; 2xx/3xx healthy; a deploy that never passes is cancelled and the old one keeps serving | Use `/health` |
+| Rollback ([docs](https://render.com/docs/rollbacks)) | Dashboard or API; disables auto-deploy; does not revert settings; free build artifacts expire after 7 days unless live | Rollback is **not guaranteed** to an old release; redeploying a recorded commit or image is the fallback |
 
-1. Validate config, tools, login, project, enabled APIs and permissions where possible.
-2. Build the image, tagged with the app version and commit; push to Artifact Registry; record the digest.
-3. Deploy that digest with [`--no-traffic --tag`](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration), private (no unauthenticated access).
-4. Call `/health` on the tagged URL with an identity token.
-5. Record the revision currently serving, move traffic, and check again. **If the check fails, restore that revision automatically.**
-6. Append the outcome, success or failure, to `.applied-ai/deployments.jsonl` (ignored by git), then print URL and revision.
+Still to design in M4, without assuming Cloud Run behaviour:
 
-The first deploy of a new service has no previous revision and is expected to need a different path (verify during M4).
+- How a version is identified (commit or image digest) and recorded.
+- **Endpoint protection:** a free web service is public. The deployed example needs a bearer token or equivalent, checked before any model call.
+- Whether to deploy from the repository or a prebuilt image, and where an image can be hosted free.
+- What `deploy down` can delete, and confirmation before it does.
+- A `Target` protocol only as far as Docker and Render actually need it.
 
-- **Rollback:** `update-traffic --to-revisions PREVIOUS=100`. Cloud Run [does not re-run health checks](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration) on rollback, so the adapter does.
-- **Cleanup:** delete the service and the images this tool pushed, after confirmation (`--yes` to skip). Never delete the project or repository.
-- **Extensibility:** a `Target` protocol with `check`, `deploy`, `rollback`, `destroy`. Docker and Cloud Run implement it. No registry.
+Verify that the account, the CI and the registry used stay within zero cost (§3.1). Docker Engine is free; Docker Desktop's licence terms depend on the organization.
 
 ---
 
@@ -608,13 +651,14 @@ The first deploy of a new service has no previous revision and is expected to ne
 | Candidate | Placement | Why / is stdlib enough? | Alternative and trade-off | Recommendation |
 |---|---|---|---|---|
 | Python 3.12+ | requirement | §11.2 | 3.11 widens reach | **Adopt** |
-| Pydantic v2 | **core** | Stdlib dataclasses give no validation or JSON Schema | msgspec (smaller audience); hand-written checks (error-prone) | **Adopt**, `>=2.9,<3` (verify floor in M0) |
+| Pydantic v2 | **core** | Stdlib dataclasses give no validation or JSON Schema | msgspec (smaller audience); hand-written checks (error-prone) | **Adopt**, `>=2.9,<3` (M0: tests pass on 2.9.0) |
 | Typer | — | `argparse` is enough. Typer [0.29.5](https://pypi.org/project/typer/) requires Python 3.11+ and installs Rich and others | Typer gives nicer help with less code | **Reject** |
 | Rich | — | Markdown reports and plain text suffice | Prettier tables | **Reject** |
-| HTTPX | — | `urllib` covers health checks. The Anthropic SDK now depends on [`httpx2`](https://pypi.org/project/httpx2/), a maintained continuation of HTTPX | — | **Not a direct dependency** |
-| FastAPI | dev only | Only to test mounting | Starlette in extra | **Not a runtime dependency** |
+| HTTPX | — | `urllib` covers health checks. Choose any provider client in M4 | — | **Not a direct dependency** |
+| FastAPI | dev only (M3) | Only to test mounting | — | **Not a runtime dependency** |
+| Starlette | possible extra | Saves ASGI details | Handwritten ASGI | **Decide in M3** |
 | Uvicorn | extra `serve` | `http.server` is not suited to production | Hypercorn, Granian | **Adopt** |
-| anthropic | extra `anthropic` | Official client: auth, retries, types | Raw HTTP | **Adopt** |
+| Groq client | possible extra `groq` | Official client or `urllib` | — | **Decide in M4** |
 | pytest | dev | `unittest` works but is wordier | — | **Adopt** |
 | Ruff | dev | Lint and format in one | flake8 + black | **Adopt** |
 | mypy (strict) | dev | Installs with pip, has a Pydantic plugin | Pyright: fast and strong, but needs a Node runtime | **mypy** |
@@ -624,7 +668,7 @@ The first deploy of a new service has no previous revision and is expected to ne
 | GitHub Actions | CI | Already in use | — | **Keep** |
 | Rust, PyO3, maturin | week 11 | §11.4 | — | **Prototype only** |
 
-Target install: `pip install applied-ai` (evaluator, runtime, CLI), `applied-ai[serve]`, `applied-ai[anthropic]`. No `all` extra until someone asks.
+Base install: `pip install applied-ai`. Extras appear with their milestones; M0 defines none.
 
 ### 11.2 Python 3.10 versus 3.12
 
@@ -648,15 +692,15 @@ Scoring tens of cases is dominated by file parsing and Python object work, so I 
 |---|---|
 | Unit | Each metric with hand-computed values and edge cases (empty vs null, duplicates, ranks, unicode), schema errors, gate logic, config redaction |
 | Evaluator acceptance | Domain-neutral golden fixtures: clean baseline plus the **four seeded faults**; each must produce its diagnostic and fail its gate. Golden `report.json` comparison |
-| Integration | CLI subprocess tests and exit codes; ASGI app driven in process; mount in FastAPI; `docker` and `gcloud` calls faked |
+| Integration | CLI subprocess tests and exit codes; ASGI app driven in process; mount in FastAPI; Docker and Render calls faked |
 | Boundaries | Importing `applied_ai.evaluation` loads no runtime, provider, server or deployment module; base install works without extras |
 | Offline | A test fixture blocks sockets for the whole default suite (allowing loopback where needed) |
-| Live, opt-in | Real provider and real cloud smoke tests, run manually with a budget; never on pull requests |
+| Live, opt-in | Real provider and real cloud smoke tests, run manually on free tiers only; never on pull requests |
 | Cross-platform | Ubuntu and Windows on 3.12–3.14. Claim macOS only once exercised [plan] |
 
-Windows specifics: explicit UTF-8 on every file, `pathlib`, resolve `gcloud.cmd` with `shutil.which`, never `shell=True`.
+Windows specifics: explicit UTF-8 on every file, `pathlib`, resolve external tools with `shutil.which`, never `shell=True`.
 
-**CI:** ruff, mypy, pytest matrix, build wheel and sdist, check their contents (licence and `py.typed` present; no tests, examples or course files in the wheel), install the **wheel** in a fresh environment and run the quickstart, run the offline examples, check Markdown links. Docker build job from M3.
+**CI:** ruff, mypy, pytest matrix, build wheel and sdist, check their contents (licence and `py.typed` present; no tests, examples or course files in the wheel), install the **wheel** in a fresh environment and run the quickstart, run the offline examples, check Markdown links. Docker build job from M3. Standard GitHub-hosted runners on a public repository, no secrets.
 
 **Release:** `release.yml` builds from an approved tag [plan]; the same artifacts are tested and published. PyPI publishing (trusted publishing) only after name and release access are agreed. Both owners sign off per [plan] §8.
 
@@ -680,7 +724,7 @@ A = independent now. B = needs a shared decision. C = needs course materials. D 
 | Dataset and results schema v1 (final) | B | Build as draft; freeze after the ID and abstention decisions |
 | Handler signature (used by lesson 6) | B | |
 | CLI names and output, logs a lesson shows | B | [plan] §3 change rule |
-| Cloud target and budget; live provider | B | Docker and fake provider proceed meanwhile |
+| Cloud target and live provider accounts (zero cost) | B | Docker and fake provider proceed meanwhile |
 | Gate thresholds, label ownership, held-out set | B | Mechanism is A |
 | Licence for `examples/` | B | |
 | 20–30 labelled procurement cases, documents, inventory | C | Jointly authored [plan] |
@@ -690,8 +734,8 @@ A = independent now. B = needs a shared decision. C = needs course materials. D 
 
 **Minimum needed from your teammate (by end of week 2):**
 
-1. How documents are identified: document or chunk, and how versions appear in the ID.
-2. Whether "abstain" and "send to a human" are the same outcome for the course.
+1. Whether the course's evidence is labelled by document or by chunk, and how versions appear in the ID.
+2. Which of the course's cases should abstain, escalate, or both.
 3. Three example cases (normal, missing evidence, unanswerable) with any made-up text.
 4. Agreement on the cloud target, account, budget and live provider.
 5. Who labels, who corrects labels, and the date thresholds get fixed.
@@ -704,25 +748,24 @@ None of these blocks M0–M2; draft schemas and neutral fixtures cover the gap.
 
 Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass on the CI matrix, lint and types clean, public names documented, the built wheel tested, reviewed by the other owner with each criterion marked pass/fail/blocked.
 
-### M0 — Foundation and contracts (week 2)
+### M0 — Foundation and contracts (week 2) — implemented, awaiting review
 
 | | |
 |---|---|
-| Objective | A typed, tested package and agreed draft contracts |
-| Scope | Python floor, tooling, CI matrix and link check, errors, schema v1 models, loader, `eval check` and `eval schema`; handler signature written down; minimal `FakeProvider`; procurement demo rewritten as a plain handler that runs a first draft case |
-| Depends on | Nothing to start; O1–O3 to freeze the schema |
-| Files | `sdk/pyproject.toml`, `errors.py`, `evaluation/{schema,io}.py`, `providers/__init__.py`, `cli.py`, `.github/workflows/ci.yml`, `sdk/tests/`, `examples/procurement/` |
-| Public APIs | `Dataset`, `ResultSet`, `Corpus`, `Case`, `Result`, `SchemaError`, `FakeProvider`, `ModelRequest`, `ModelResponse` |
-| Tests | Valid and invalid files with line numbers; import boundary; offline guard; wheel install |
-| Acceptance | A bad file names file, line and field, exit 2; clean install needs only Pydantic; both owners run the first case on the same input [plan] week 2 |
-| Excludes | Metrics, server, live provider |
+| Objective | A typed, tested package and draft contracts |
+| Scope | Python 3.12+, tooling, CI matrix and link check, errors, schema v1, loaders, dataset identity, `eval check`, `eval schema`, `FakeProvider`, procurement demo as a plain handler with unchanged output |
+| Files | `sdk/pyproject.toml`, `sdk/src/applied_ai/`, `sdk/tests/`, `.github/`, `examples/standalone-eval/`, `examples/procurement/demo.py` |
+| Public APIs | `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `SchemaError`, `FakeProvider`, `ModelRequest`, `ModelResponse`, `Provider` |
+| Acceptance | A bad file names file, line and field, exit 2; clean install needs only Pydantic; both owners run the example on the same input [plan] week 2 |
+| Open | Model collections stay lists and dicts; checks and scoring revalidate a detached copy |
+| Excludes | Scoring, reports, gates, runtime, server, live provider, deployment |
 
 ### M1 — Standalone evaluator (week 3)
 
 | | |
 |---|---|
 | Objective | Score saved results from any application |
-| Scope | Five metrics, outcome states, runner, per-scenario summary, `report.json` and `report.md`, `eval run`, `capture`, custom metrics, neutral example, first procurement baseline captured from draft cases [plan] week 3 |
+| Scope | The metrics in §8.2, the label fingerprint in reports, outcome states, runner, per-scenario summary, `report.json` and `report.md`, `eval run`, `capture`, custom metrics, neutral example, first procurement baseline captured from draft cases [plan] week 3 |
 | Depends on | M0 |
 | Files | `evaluation/{metrics,runner,report,capture}.py`, `cli.py`, `examples/standalone-eval/`, `examples/procurement/{baseline,evals}/` |
 | Public APIs | `evaluate`, `Report`, `Metric`, `Outcome`, `capture` |
@@ -761,11 +804,11 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | | |
 |---|---|
 | Objective | One real model call and one real deployment |
-| Scope | Anthropic adapter; Cloud Run `deploy up`; health and version output |
-| Depends on | M3; O4, O5 and account access |
-| Files | `providers/anthropic.py`, `deployment/cloud_run.py` |
-| Public APIs | `AnthropicProvider`, `ProviderError`, `ProviderTimeout`, `DeploymentError`, `DeploymentRecord` |
-| Tests | Faked SDK and `gcloud` in CI; manual live smoke with saved evidence |
+| Scope | Verify Groq and Render free terms; Groq adapter; Render `deploy up`; endpoint protection; health and version output |
+| Depends on | M3; free accounts without a payment method |
+| Files | `providers/groq.py`, `deployment/render.py` |
+| Public APIs | `GroqProvider`, `ProviderError`, `ProviderTimeout`, `DeploymentError`, `DeploymentRecord` |
+| Tests | Faked provider and Render in CI; manual live smoke with saved evidence |
 | Acceptance | A second person deploys from the instructions and uses the URL; no secret in image, log or output |
 | Excludes | Second cloud, infrastructure provisioning |
 
@@ -776,10 +819,10 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Objective | Failures are traceable and reversible |
 | Scope | Usage logging, `deploy rollback` and `down`, failure documentation, duplicate-event example |
 | Depends on | M4; procurement app for the duplicate-event rehearsal |
-| Files | `deployment/cloud_run.py`, `runtime.py`, `sdk/docs/`, `examples/procurement/` |
+| Files | `deployment/render.py`, `runtime.py`, `sdk/docs/`, `examples/procurement/` |
 | Public APIs | CLI subcommands only |
 | Tests | Provider timeout; duplicate event; live rollback and cleanup, recorded |
-| Acceptance | Prior revision answers after rollback; cleanup leaves no service behind |
+| Acceptance | The prior version answers after rollback; cleanup leaves no service behind; nothing was billed |
 | Excludes | Idempotency framework, alerting |
 
 ### M6 — Independent use and release candidate (weeks 8–9)
@@ -814,27 +857,25 @@ Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebui
 
 ---
 
-## 15. Open decisions requiring approval
+## 15. Decisions
+
+**Approved (2026-12-25):** single distribution; Python `>=3.12`; Pydantic as the only mandatory direct dependency; `argparse`; uv, setuptools, pytest, Ruff, strict mypy; optional server dependencies; standalone offline evaluator; versioned JSONL; explicit outcome states; no composite score; explicit abstention, independent of escalation; opaque versioned evidence IDs; label-driven answer checks; human review for subjective evaluation; no telemetry; Rust deferred; working names `applied-ai` / `applied_ai`; zero cost (§3.1); FakeProvider by default, Groq proposed live, Ollama later; Render Free proposed.
+
+**Approved after the M0 review (2026-12-25):** separate input and label fingerprints; unverified results warn but never satisfy a release gate; `citations_exhaustive`; mandatory `scenario`; first-error validation for M0; opaque evidence IDs with dataset-level granularity; "workflow adapter" means integrating the application handler with the SDK runtime.
+
+**Still open:**
 
 | ID | Decision | Recommendation | Needed by |
 |---|---|---|---|
-| O1 | Evidence ID granularity and versioning | Opaque string, version inside the ID, one level per dataset | M0 freeze |
-| O2 | How abstention is reported | Explicit `abstained` field | M0 freeze |
-| O3 | Is "escalate to a human" distinct from abstaining? | Same for v1; separate by `scenario` | M0 freeze |
-| O4 | Cloud target, account, budget, cleanup owner | Cloud Run | Week 4 |
-| O5 | First live provider | Anthropic | Week 4 |
+| O5 | ASGI: handwritten or Starlette | Decide with M3 code | M3 |
 | O6 | Thresholds and who fixes them | Set before any candidate run | Week 2 [plan] |
-| O7 | Python floor | `>=3.12` | M0 |
-| O8 | Minimal dependencies (no Typer, Rich, FastAPI) | Approve | M0 |
-| O9 | Label-driven `answer_checks` | Approve, with limits documented | M0 |
-| O10 | Licence for `examples/` | Apache 2.0 | Before others reuse it |
-| O11 | Distribution and import name | Keep `applied-ai` / `applied_ai` for now | Before publishing |
-| O12 | Meaning of "workflow adapter" and "SDK runtime provider" | "Adapter" = the example calling `App`; "provider" = the live model | Week 4 |
+| O10 | Licence for `examples/` | Apache 2.0; unchanged until both owners agree | Before others reuse it |
+| O11 | Distribution and import name | Confirm before publishing | First publish |
+| O12 | Meaning of "SDK runtime provider" | The live model | Week 4 |
 
 ### Not verified
 
-- Uvicorn, pytest, Ruff and Rich versions; the Pydantic version floor.
-- Cloud Run first-deploy behaviour, required IAM roles and delete commands.
+- Whether Render or Groq sign-up requires a payment method; Render bandwidth and build allowances.
 - The maturin project layout page (fetch timed out).
 - Whether RAGChecker is still actively maintained.
-- Anthropic adapter details against the live API.
+- Any live provider or deployment behaviour.

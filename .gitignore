@@ -7,3 +7,7 @@ build/
 dist/
 reports/
 logs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.claude/

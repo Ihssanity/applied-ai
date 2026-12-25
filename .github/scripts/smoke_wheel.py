@@ -1,0 +1,63 @@
+"""Check the built wheel and sdist, then install the wheel in a fresh environment.
+
+Usage: python smoke_wheel.py DIST_DIR. Installing downloads Pydantic from the
+package index; the commands run afterwards need no network.
+"""
+
+import subprocess
+import sys
+import tarfile
+import tempfile
+import venv
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / "examples" / "standalone-eval"
+REQUIRED = {"applied_ai/py.typed", "applied_ai/cli.py"}
+
+
+def main(dist: Path) -> None:
+    wheel, sdist = next(dist.glob("*.whl")).resolve(), next(dist.glob("*.tar.gz")).resolve()
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+    assert set(names) >= REQUIRED, f"wheel is missing {REQUIRED - set(names)}"
+    assert any(name.endswith("/LICENSE") for name in names), "wheel has no licence"
+    assert all(name.startswith(("applied_ai/", "applied_ai-")) for name in names), names
+    with tarfile.open(sdist) as source:
+        assert not [name for name in source.getnames() if "/tests/" in name], "tests in sdist"
+
+    with tempfile.TemporaryDirectory() as temporary:
+        environment = Path(temporary) / "venv"
+        venv.create(environment, with_pip=True)
+        scripts = environment / ("Scripts" if sys.platform == "win32" else "bin")
+        python, cli = scripts / "python", scripts / "applied-ai"
+
+        def run(*command: object) -> str:
+            # Run outside the repository so only the installed package can be imported.
+            done = subprocess.run(
+                [str(part) for part in command],
+                cwd=temporary,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            assert done.returncode == 0, f"{command}\n{done.stdout}\n{done.stderr}"
+            return done.stdout
+
+        run(python, "-m", "pip", "install", "--quiet", wheel)
+        run(cli, "--help")
+        cases, results = EXAMPLE / "cases.jsonl", EXAMPLE / "sample-run.jsonl"
+        output = run(cli, "eval", "check", cases, results, "--corpus", EXAMPLE / "corpus.json")
+        assert "compatibility: verified" in output, output
+        run(cli, "eval", "schema")
+        demo = run(python, ROOT / "examples" / "procurement" / "demo.py")
+        assert "REQ-002: Missing required quote" in demo, demo
+        run(python, "-c", "import applied_ai.providers, applied_ai.evaluation")
+    print(f"Wheel smoke test passed: {wheel.name}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

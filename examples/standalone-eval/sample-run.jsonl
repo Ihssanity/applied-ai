@@ -1,0 +1,5 @@
+{"kind":"results","schema_version":1,"system":{"name":"library-bot","version":"1"},"dataset":{"id":"library-help","version":"1","fingerprint":"sha256:6c5762225dc77b9517b99e0ebef67a83de8353e969e86e4527b082c570c06346"},"evidence_granularity":"document","settings":{"top_k":2}}
+{"case_id":"loan-period","answer":"You can borrow a book for 14 days.","abstained":false,"escalated":false,"retrieved":[{"id":"loans@2024","rank":1},{"id":"loans@2026","rank":2}],"citations":["loans@2024"]}
+{"case_id":"parking","answer":"I could not find that in the library documents.","abstained":true,"escalated":false,"retrieved":[],"citations":[]}
+{"case_id":"damaged-book","answer":"I cannot decide this. I have passed it to a librarian.","abstained":true,"escalated":true,"retrieved":[{"id":"damage@2026","rank":1}],"citations":[]}
+{"case_id":"opening-hours-ar","answer":"تفتح المكتبة يوم السبت الساعة العاشرة صباحًا.","abstained":false,"escalated":false,"retrieved":[{"id":"hours@2026","rank":1}],"citations":["hours@2026"]}

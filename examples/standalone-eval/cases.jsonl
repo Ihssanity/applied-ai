@@ -1,0 +1,5 @@
+{"kind":"dataset","schema_version":1,"dataset_id":"library-help","dataset_version":"1","evidence_granularity":"document"}
+{"id":"loan-period","query":"How long can I borrow a book?","scenario":"outdated_document","expected":{"behavior":"answer","escalate":false,"evidence":["loans@2026"],"citations":["loans@2026"],"answer":"21 days.","answer_checks":{"must_include":["21 days"],"must_not_include":["14 days"]}}}
+{"id":"parking","query":"Is there parking for visitors?","scenario":"unanswerable","split":"heldout","expected":{"behavior":"abstain","evidence":[],"citations":[]}}
+{"id":"damaged-book","query":"I damaged a rare book. What happens now?","scenario":"ambiguous_evidence","expected":{"behavior":"abstain","escalate":true}}
+{"id":"opening-hours-ar","query":"متى تفتح المكتبة يوم السبت؟","scenario":"routine","expected":{"behavior":"answer","evidence":["hours@2026"],"citations":["hours@2026"],"answer_checks":{"must_include":["العاشرة"]}}}

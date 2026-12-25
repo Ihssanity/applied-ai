@@ -1,0 +1,6 @@
+{
+  "kind": "corpus",
+  "schema_version": 1,
+  "corpus_version": "1",
+  "ids": ["loans@2024", "loans@2026", "hours@2026", "damage@2026"]
+}

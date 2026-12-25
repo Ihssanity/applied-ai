@@ -5,7 +5,33 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "applied-ai"
 version = "0.0.0"
-description = "Starter package for the Applied AI course and SDK"
-requires-python = ">=3.10"
+description = "Standalone RAG evaluation and a small runtime for applied AI applications"
+readme = "README.md"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+dependencies = ["pydantic>=2.9,<3"]
+
+[project.scripts]
+applied-ai = "applied_ai.cli:main"
+
+[dependency-groups]
+dev = ["mypy>=1.14", "pytest>=8", "ruff>=0.9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
+# Non-ASCII text is intentional test and fixture content.
+ignore = ["RUF001"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "../examples", "../.github/scripts"]
+plugins = ["pydantic.mypy"]

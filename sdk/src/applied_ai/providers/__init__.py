@@ -1,0 +1,46 @@
+"""Model provider contract and the offline fake."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Protocol
+
+__all__ = ["FakeProvider", "ModelRequest", "ModelResponse", "Provider"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelRequest:
+    prompt: str
+    system: str | None = None
+    max_tokens: int = 1024
+
+    def __post_init__(self) -> None:
+        if type(self.max_tokens) is not int or self.max_tokens < 1:
+            raise ValueError("max_tokens must be a positive integer")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelResponse:
+    text: str
+    model: str
+    stop_reason: str = "end_turn"
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class Provider(Protocol):
+    def generate(self, request: ModelRequest) -> ModelResponse: ...
+
+
+class FakeProvider:
+    """Returns the reply registered for the exact prompt, otherwise the default.
+
+    No network, credentials, clock or randomness. ``system`` and ``max_tokens``
+    are ignored, and no token counts are invented.
+    """
+
+    def __init__(self, replies: Mapping[str, str] | None = None, *, default: str = "") -> None:
+        self._replies = dict(replies or {})
+        self._default = default
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        return ModelResponse(text=self._replies.get(request.prompt, self._default), model="fake")
