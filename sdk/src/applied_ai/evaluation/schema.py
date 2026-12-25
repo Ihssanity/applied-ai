@@ -114,13 +114,60 @@ def _snapshot[M: _Model](model: M, name: str) -> M:
         raise SchemaError(name, "contains a value that cannot be copied") from None
 
 
+def _hash(value: object) -> str:
+    """SHA-256 of compact JSON with sorted keys and unescaped non-ASCII."""
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _require_unique(values: Sequence[object] | None, what: str) -> None:
     if values is not None and len(set(values)) != len(values):
         raise ValueError(f"{what} must not repeat")
 
 
 def _normalize(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    """The one text-matching policy, used to validate labels and to score answers.
+
+    Unicode NFKC, then case folding, removal of format characters (category Cf:
+    zero-width spaces and joiners, direction marks, soft hyphens) and whitespace collapsing.
+    Accents and Arabic diacritics stay significant. Never applied to IDs.
+    """
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    visible = "".join(char for char in folded if unicodedata.category(char) != "Cf")
+    return " ".join(visible.split())
+
+
+# Full stop, comma, and the Arabic decimal and thousands separators.
+_NUMBER_SEPARATORS = frozenset(".,\u066b\u066c")
+
+
+def _word_character(char: str) -> bool:
+    # Marks count, so an Arabic diacritic belongs to its word.
+    return char == "_" or unicodedata.category(char)[0] in "LMN"
+
+
+def _inside_token(text: str, at: int) -> bool:
+    """Whether cutting ``text`` before index ``at`` would split a word or a number."""
+    if not 0 < at < len(text):
+        return False
+    before, after = text[at - 1], text[at]
+    if _word_character(before) and _word_character(after):
+        return True
+    if after in _NUMBER_SEPARATORS:
+        return before.isdecimal() and text[at + 1 : at + 2].isdecimal()
+    if before in _NUMBER_SEPARATORS:
+        return after.isdecimal() and text[max(at - 2, 0) : at - 1].isdecimal()
+    return False
+
+
+def _contains(text: str, phrase: str) -> bool:
+    """Whether ``phrase`` occurs in ``text`` as whole words and numbers. Both are normalised."""
+    start = text.find(phrase)
+    while start >= 0:
+        if not _inside_token(text, start) and not _inside_token(text, start + len(phrase)):
+            return True
+        start = text.find(phrase, start + 1)  # occurrences may overlap
+    return False
 
 
 class AnswerChecks(_Model):
@@ -133,7 +180,9 @@ class AnswerChecks(_Model):
             raise ValueError("needs at least one string; use null for no checks")
         required = [_normalize(value) for value in self.must_include]
         if any(
-            _normalize(banned) in value for banned in self.must_not_include for value in required
+            _contains(value, _normalize(banned))
+            for banned in self.must_not_include
+            for value in required
         ):
             raise ValueError("a must_not_include string occurs in a must_include string")
         return self
@@ -162,7 +211,8 @@ class Expected(_Model):
             raise ValueError("an empty citations list is always exhaustive")
         if self.answer is not None and self.answer_checks is not None:
             answer = _normalize(self.answer)
-            if any(_normalize(banned) in answer for banned in self.answer_checks.must_not_include):
+            banned_phrases = self.answer_checks.must_not_include
+            if any(_contains(answer, _normalize(banned)) for banned in banned_phrases):
                 raise ValueError("a must_not_include string occurs in the expected answer")
         return self
 
@@ -207,8 +257,27 @@ class Dataset(DatasetHeader):
             [case.id, case.query, case.metadata]
             for case in sorted(self.cases, key=lambda case: case.id)
         ]
-        payload = json.dumps(inputs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        return _hash(inputs)
+
+    @property
+    def label_fingerprint(self) -> str:
+        """Identifies how cases are judged: expected values, scenario, split, granularity.
+
+        Case order, notes, object key order and the order inside label lists do not count.
+        """
+        cases = []
+        for case in sorted(self.cases, key=lambda case: case.id):
+            expected = case.expected.model_dump(mode="json")
+            checks = expected["answer_checks"] or {}
+            for holder, names in (
+                (expected, ("evidence", "citations")),
+                (checks, ("must_include", "must_not_include")),
+            ):
+                for name in names:
+                    if holder.get(name) is not None:
+                        holder[name] = sorted(holder[name])
+            cases.append([case.id, expected, case.scenario, case.split])
+        return _hash({"cases": cases, "evidence_granularity": self.evidence_granularity})
 
 
 class RetrievedEvidence(_Model):
@@ -273,6 +342,13 @@ class ResultSetHeader(_Model):
     # What the retrieved and cited IDs name. None means the producer did not say.
     evidence_granularity: Granularity | None = None
     settings: dict[str, JsonValue] = {}
+    # The case IDs the producer chose to run, when it ran only some of them.
+    subset: list[Id] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_subset(self) -> Self:
+        _require_unique(self.subset, "subset case IDs")
+        return self
 
 
 class ResultSet(ResultSetHeader):
@@ -283,6 +359,10 @@ class ResultSet(ResultSetHeader):
     @model_validator(mode="after")
     def _unique_results(self) -> Self:
         _require_unique([result.case_id for result in self.results], "case IDs")
+        if self.subset is not None:
+            selected = set(self.subset)
+            if any(result.case_id not in selected for result in self.results):
+                raise ValueError("a result is outside the declared subset")
         return self
 
 
@@ -304,9 +384,10 @@ class Compatibility:
 
     ``verified``: ID and input fingerprint match. ``unverified``: nothing contradicts
     the dataset, but no fingerprint proves it. ``incompatible``: a declared
-    identity or evidence granularity differs, or a result refers to a case the
-    dataset does not have. ``status`` says nothing about granularity unless
-    ``granularity_checked`` is true, which needs both sides to declare it.
+    identity or evidence granularity differs, a result refers to a case the
+    dataset does not have, or the declared subset does not fit the dataset. ``status`` says
+    nothing about granularity unless ``granularity_checked`` is true, which needs both sides
+    to declare it.
     """
 
     status: Literal["verified", "unverified", "incompatible"]
@@ -339,6 +420,12 @@ def _compatibility(dataset: Dataset, results: ResultSet) -> Compatibility:
             mismatches.append("results declare a different dataset fingerprint")
     if unknown:
         mismatches.append("results contain case IDs that the dataset does not have")
+    if results.subset is not None:
+        selected = set(results.subset)
+        if selected - known:
+            mismatches.append("the declared subset names case IDs that the dataset does not have")
+        elif selected == known:
+            mismatches.append("the declared subset names every case, so it is not a subset")
     granularity = (dataset.evidence_granularity, results.evidence_granularity)
     checked = None not in granularity
     if checked and granularity[0] != granularity[1]:

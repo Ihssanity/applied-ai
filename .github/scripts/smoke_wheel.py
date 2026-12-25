@@ -52,6 +52,10 @@ def main(dist: Path) -> None:
         cases, results = EXAMPLE / "cases.jsonl", EXAMPLE / "sample-run.jsonl"
         output = run(cli, "eval", "check", cases, results, "--corpus", EXAMPLE / "corpus.json")
         assert "compatibility: verified" in output, output
+        report = Path(temporary) / "report"
+        scored = run(cli, "eval", "run", cases, results, "--k", "1", "--out", report)
+        assert "evidence_recall@1" in scored, scored
+        assert (report / "report.json").is_file() and (report / "report.md").is_file()
         run(cli, "eval", "schema")
         demo = run(python, ROOT / "examples" / "procurement" / "demo.py")
         assert "REQ-002: Missing required quote" in demo, demo

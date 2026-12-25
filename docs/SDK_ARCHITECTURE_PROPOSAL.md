@@ -212,14 +212,14 @@ Rules, enforced by a test: `evaluation` imports only the standard library, Pydan
 
 **Public:** names in `__all__` of `applied_ai`, `applied_ai.evaluation`, `applied_ai.providers`, `applied_ai.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
 
-Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`.
+Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3).
 
 ### 7.1 Evaluate saved results
 
 ```python
 from applied_ai.evaluation import evaluate, load_corpus, load_dataset, load_results
 
-report = evaluate(                          # M1; the loaders are implemented
+report = evaluate(                          # implemented
     load_dataset("cases.jsonl"),
     load_results("baseline.jsonl"),
     corpus=load_corpus("corpus.json"),      # optional
@@ -227,7 +227,7 @@ report = evaluate(                          # M1; the loaders are implemented
 )
 print(report.summary())
 for failure in report.failures():
-    print(failure.case_id, failure.diagnostics)
+    print(failure.case_id, failure.metric, failure.outcome.detail)
 report.save("reports/baseline")          # report.json and report.md
 ```
 
@@ -242,25 +242,26 @@ diff = compare(baseline, candidate)      # refuses mismatched dataset, k or metr
 print(diff.regressed)                    # [(case_id, metric), ...]
 ```
 
-To create results from a function instead of writing the files yourself:
+To create results from a function instead of writing the files yourself (implemented):
 
 ```python
-from applied_ai.evaluation import Result, capture
+from applied_ai.evaluation import CaseInput, capture, save_results
 
-def my_rag(query: str) -> Result:
-    hits = search(query)
-    text, cited, declined = generate(query, hits)
-    return Result(
-        answer=text,
-        abstained=declined,
-        retrieved=[{"id": h.doc_id, "rank": i} for i, h in enumerate(hits, 1)],
-        citations=cited,
-    )
+def my_rag(case: CaseInput) -> dict:          # id, query and a copy of metadata; no labels
+    hits = search(case.query)
+    text, cited, declined = generate(case.query, hits)
+    return {
+        "answer": text,
+        "abstained": declined,
+        "retrieved": [{"id": h.doc_id, "rank": i} for i, h in enumerate(hits, 1)],
+        "citations": cited,
+    }
 
-capture(dataset, my_rag, system={"name": "my-rag", "version": "2"}).save("candidate.jsonl")
+results = capture(dataset, my_rag, system={"name": "my-rag", "version": "2"})
+save_results(results, "candidate.jsonl")
 ```
 
-`capture` records latency and exceptions per case and accepts `case_ids` to rerun a subset; it never passes expected values to the function.
+The function is synchronous and returns result fields without `case_id`, which `capture` sets. It records latency, and per case an exception's type name, never its message; an invalid return value records `InvalidOutput` with at most a result field and a rule. Unusable arguments, including an asynchronous function, raise `ConfigError`. `case_ids` runs a subset and records it in the results header (`subset`).
 
 ### 7.3 Custom metric
 
@@ -281,7 +282,7 @@ class MaxAnswerLength:
 report = evaluate(dataset, results, extra_metrics=[MaxAnswerLength()])
 ```
 
-An exception inside a metric becomes an `error` outcome for that case; the run continues.
+A metric receives copies and is called only for successful results. An exception inside it becomes an `error` outcome for that case; the run continues.
 
 ### 7.4 Wrap a plain function
 
@@ -349,7 +350,7 @@ def create_ticket(body: dict):
 
 ### 7.9 Exceptions
 
-Implemented: `AppliedAIError` → `SchemaError` (file, line, field). Added with their milestones: `ConfigError` (names the setting), `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
+Implemented: `AppliedAIError` → `SchemaError` (file, line, field), `IncompatibleError`, `ConfigError` (names the argument; also a `ValueError`). Added with their milestones: `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
 
 ### 7.10 Configuration
 
@@ -442,7 +443,9 @@ Optional per record: `retrieved[].text`, `usage.cost_usd`, `error`, `run_id`, `m
 |---|---|---|---|
 | `verified` | ID and fingerprint match, declared version matches, no unknown case IDs | exit 0 | evaluated |
 | `unverified` | no dataset block or no fingerprint, and nothing contradicts | warning, exit 0 | **fail** |
-| `incompatible` | ID, version, fingerprint or declared granularity differs, or an unknown case ID | error, exit 2 | refused |
+| `incompatible` | ID, version, fingerprint or declared granularity differs, an unknown case ID, or a declared subset that names an unknown case or every case | error, exit 2 | refused |
+
+A declared `subset` is non-empty, has no repeats and holds every result's case ID; otherwise the file is invalid. No override bypasses the subset rules.
 
 **Validation:** unknown fields, duplicate IDs or JSON keys, duplicate ranks, NaN or infinite numbers, unsupported versions, empty files and contradictory records are errors naming file, line and field, without echoing values. A case with **no result** is allowed (warning) and will score as `error`, so dropping hard cases cannot improve a rate.
 
@@ -459,12 +462,12 @@ Let `E` be expected evidence IDs, `Rk` the distinct retrieved IDs with rank ≤ 
 | `citations_retrieved` | every ID in `C` is in `R` | true | `C` empty |
 | `abstention` | `abstained == (behavior == "abstain")` | true | `behavior` null |
 | `escalation` | `escalated == escalate` | true | `escalate` null |
-| `answer_checks` | all `must_include` present and no `must_not_include` present, after Unicode NFKC, case folding and whitespace collapsing | true | no checks on the case |
+| `answer_checks` (version 2) | all `must_include` present and no `must_not_include` present as whole phrases, after Unicode NFKC, case folding, removal of format characters (category Cf) and whitespace collapsing. A match may not cut a word (letters, marks, digits, `_`) or a number (digits joined by `.`, `,`, U+066B, U+066C). Label contradictions use the same rule | true | no checks on the case |
 
-A result field that a metric needs but that is `null` gives `unknown`, not `not_applicable`.
+A result field that a metric needs but that is `null` gives `unknown`, not `not_applicable`. A missing or failed result gives `error`. `unexpected_citations` and `citation_precision` judge nothing for non-exhaustive labels, so a failed result is `not_applicable` there.
 
 - Abstention failures are reported in two counts: **guessed** (should abstain, answered) and **over-abstained**.
-- `answer_checks` is a label-driven string check. Reports call it that, **not** "correctness": it can miss a wrong answer that contains the right word, and reject a right paraphrase.
+- `answer_checks` is a label-driven string check. Reports call it that, **not** "correctness": it can miss a wrong answer that contains the right phrase, and reject a right paraphrase. Every banned form must be listed: plurals and attached Arabic prefixes are different words. Scripts written without spaces are not supported.
 - `citations_retrieved` checks that a cited ID was retrieved, not that the text supports the claim.
 - **Correctness** and **grounding** are separate report sections, `needs_review` until a matching human review exists.
 - A model judge is [later]; if added it must record model and prompt version [plan].
@@ -480,6 +483,8 @@ A result field that a metric needs but that is `null` gives `unknown`, not `not_
 | `needs_review` | Needs a human |
 
 Reports show counts of every state per metric and per scenario. **Applicable** means every state except `not_applicable`. `rate = pass / applicable`, shown beside its counts, so `error`, `unknown` and `needs_review` lower it. `min_pass_rate` uses this rate, and `max_failures` counts every applicable case that did not pass. Gates also fail closed (§8.5). With 20–30 cases, no significance tests or intervals: counts and individual failures are the evidence.
+
+`mean_score` averages only the scored cases, so reports put `scored / applicable` (`scoring_coverage`) beside it and mark it incomplete below 1. Each scoring metric declares `score_type` (`mean_score` or `mean_count`) and `direction`; `unexpected_citations` is a count where lower is better, and a custom metric's direction is `unspecified`.
 
 ### 8.4 Diagnostics
 
@@ -545,7 +550,7 @@ There is no override flag.
 
 ### 8.6 Reproducibility and CI
 
-`report.json` records schema version, dataset ID/version/SHA-256, results and inventory hashes, evaluator and metric versions, k, gate file hash and the producer's `settings`. Output is ordered by case ID; timestamps sit in one separate `run` block, so two runs on the same inputs are otherwise identical.
+`report.json` records the report version, dataset ID, version, input and label fingerprints, a results hash, the corpus IDs when supplied, evaluator and metric versions and k (report version 2; the gate file hash arrives with M2). The producer's `settings` are **not** exported, because they may hold secrets: the results hash covers them, and the saved results file keeps them. A report is immutable, and `to_dict()` returns a detached copy. Cases are ordered by ID and there is no timestamp, so the same inputs give identical bytes. A version-only difference can be rescored by explicit request when dataset ID and input fingerprint match; the report records both versions.
 
 Scoring is reproducible. **Generating** results with a live model is not, so CI scores saved results.
 
@@ -760,15 +765,16 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Open | Model collections stay lists and dicts; checks and scoring revalidate a detached copy |
 | Excludes | Scoring, reports, gates, runtime, server, live provider, deployment |
 
-### M1 — Standalone evaluator (week 3)
+### M1 — Standalone evaluator (week 3) — implemented, awaiting review
 
 | | |
 |---|---|
 | Objective | Score saved results from any application |
 | Scope | The metrics in §8.2, the label fingerprint in reports, outcome states, runner, per-scenario summary, `report.json` and `report.md`, `eval run`, `capture`, custom metrics, neutral example, first procurement baseline captured from draft cases [plan] week 3 |
 | Depends on | M0 |
-| Files | `evaluation/{metrics,runner,report,capture}.py`, `cli.py`, `examples/standalone-eval/`, `examples/procurement/{baseline,evals}/` |
-| Public APIs | `evaluate`, `Report`, `Metric`, `Outcome`, `capture` |
+| Files | `evaluation/{metrics,runner,report,capturing}.py`, `cli.py`, `examples/standalone-eval/` |
+| Pending | The procurement baseline: there are no jointly agreed labels or data yet (shared task) |
+| Public APIs | `evaluate`, `Report`, `CaseReport`, `Tally`, `Failure`, `Metric`, `Outcome`, `State`, `capture`, `CaseInput`, `save_results`, `IncompatibleError`, `ConfigError` |
 | Tests | Hand-computed metric values; missing results and labels; golden report; determinism |
 | Acceptance | A non-procurement app is evaluated with no runtime or network |
 | Excludes | Diagnostics, comparison, gates, model judge |

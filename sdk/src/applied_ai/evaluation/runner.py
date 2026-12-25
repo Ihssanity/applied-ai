@@ -1,0 +1,219 @@
+"""Score saved results against a dataset. Offline: no provider, runtime or server."""
+
+import hashlib
+import json
+import re
+from collections.abc import Sequence
+
+from applied_ai import __version__
+from applied_ai.errors import IncompatibleError
+from applied_ai.evaluation.metrics import (
+    BUILTIN_METRICS,
+    BUILTIN_SCORES,
+    Metric,
+    Outcome,
+    State,
+    observed,
+)
+from applied_ai.evaluation.report import CaseReport, Report
+from applied_ai.evaluation.schema import (
+    Case,
+    Compatibility,
+    Corpus,
+    Dataset,
+    Result,
+    ResultSet,
+    _compatibility,
+    _snapshot,
+)
+
+_METRIC_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def evaluate(
+    dataset: Dataset,
+    results: ResultSet,
+    *,
+    corpus: Corpus | None = None,
+    k: int = 5,
+    extra_metrics: Sequence[Metric] = (),
+    allow_version_mismatch: bool = False,
+) -> Report:
+    """Score every case of ``dataset``; a case without a result counts as an error.
+
+    Inputs are validated once as detached copies, which are what gets scored and
+    reported. Incompatible results raise ``IncompatibleError``. With
+    ``allow_version_mismatch``, results for another dataset version are rescored if the
+    dataset ID and input fingerprint match and nothing else differs.
+    """
+    if type(k) is not int or k < 1:
+        raise ValueError("k must be a positive integer")
+    if type(allow_version_mismatch) is not bool:  # "false" is truthy
+        raise ValueError("allow_version_mismatch must be True or False")
+    dataset = _snapshot(dataset, "<dataset>")
+    results = _snapshot(results, "<results>")
+    corpus = None if corpus is None else _snapshot(corpus, "<corpus>")
+    custom = _named(extra_metrics)
+    compatibility, source_version = _accept(dataset, results, allow_version_mismatch)
+
+    by_case = {result.case_id: result for result in results.results}
+    cases = tuple(
+        _score(case, by_case.get(case.id), k, custom)
+        for case in sorted(dataset.cases, key=lambda case: case.id)
+    )
+    versions = {name: version for name, (version, _) in BUILTIN_METRICS.items()}
+    versions |= {name: metric.version for name, metric in custom.items()}
+    # A custom metric's direction is its author's business; say so instead of assuming.
+    scoring = BUILTIN_SCORES | {
+        name: ("mean_score", "unspecified")
+        for name in custom
+        if any(case.outcomes[name].score is not None for case in cases)
+    }
+    declared = results.dataset
+    return Report(
+        k=k,
+        evaluator_version=__version__,
+        metric_versions=versions,
+        scoring=scoring,
+        dataset={
+            "id": dataset.dataset_id,
+            "version": dataset.dataset_version,
+            "evidence_granularity": dataset.evidence_granularity,
+            "input_fingerprint": dataset.fingerprint,
+            "label_fingerprint": dataset.label_fingerprint,
+        },
+        results={
+            "system": results.system.model_dump(),
+            "dataset": None if declared is None else declared.model_dump(),
+            "evidence_granularity": results.evidence_granularity,
+            "subset": results.subset,
+            "sha256": _digest(results),
+        },
+        compatibility={
+            "status": compatibility.status,
+            "problems": list(compatibility.problems),
+            "granularity_checked": compatibility.granularity_checked,
+            "missing_case_ids": sorted(compatibility.missing_case_ids),
+            "rescored": source_version is not None,
+            "source_version": source_version,
+        },
+        corpus=None if corpus is None else _corpus_differences(corpus, cases),
+        cases=cases,
+    )
+
+
+def _accept(
+    dataset: Dataset, results: ResultSet, allow_version_mismatch: bool
+) -> tuple[Compatibility, str | None]:
+    """The compatibility to report, and the producer's version if this is a rescore."""
+    compatibility = _compatibility(dataset, results)
+    if compatibility.status != "incompatible":
+        return compatibility, None
+    declared = results.dataset
+    hint = ""
+    if declared is not None and declared.version not in (None, dataset.dataset_version):
+        current = declared.model_copy(update={"version": dataset.dataset_version})
+        # "verified" proves ID, input fingerprint, case IDs and granularity all agree.
+        without_version = _compatibility(dataset, results.model_copy(update={"dataset": current}))
+        if without_version.status == "verified":
+            if allow_version_mismatch:
+                return without_version, declared.version
+            hint = " (only the version differs: rescoring can be allowed explicitly)"
+    raise IncompatibleError("; ".join(compatibility.problems) + hint)
+
+
+def _named(extra_metrics: Sequence[Metric]) -> dict[str, Metric]:
+    named: dict[str, Metric] = {}
+    for metric in extra_metrics:
+        name, version = metric.name, metric.version
+        if not (isinstance(name, str) and _METRIC_NAME.fullmatch(name)):
+            raise ValueError("a metric name uses lower-case letters, digits and underscores")
+        if name in BUILTIN_METRICS or name in named:
+            raise ValueError(f"metric name '{name}' is already used")
+        if not (isinstance(version, str) and version):
+            raise ValueError(f"metric '{name}' needs a version string")
+        named[name] = metric
+    return named
+
+
+def _custom(metric: Metric, case: Case, result: Result | None) -> Outcome:
+    seen = observed(result)
+    if isinstance(seen, Outcome):
+        return seen
+    try:
+        # Copies, so a metric cannot change what other metrics or the report see.
+        outcome = metric.score(case.model_copy(deep=True), seen.model_copy(deep=True))
+    except Exception as error:  # one broken metric must not end the run
+        return Outcome.error(f"metric raised {type(error).__name__}")
+    if not isinstance(outcome, Outcome):
+        return Outcome.error("metric did not return an Outcome")
+    return outcome
+
+
+def _review(result: Result | None) -> State:
+    if result is None or result.error is not None:
+        return State.ERROR
+    if result.abstained:
+        return State.NOT_APPLICABLE
+    return State.UNKNOWN if result.answer is None else State.NEEDS_REVIEW
+
+
+def _score(case: Case, result: Result | None, k: int, custom: dict[str, Metric]) -> CaseReport:
+    outcomes = {name: score(case, result, k) for name, (_, score) in BUILTIN_METRICS.items()}
+    outcomes |= {name: _custom(metric, case, result) for name, metric in custom.items()}
+    seen = None
+    if result is not None:
+        seen = result.model_dump(
+            include={"answer", "abstained", "escalated", "citations", "latency_ms", "usage"}
+        )
+        seen["retrieved"] = (
+            None
+            if result.retrieved is None
+            else [
+                item.model_dump(include={"id", "rank", "score"})
+                for item in sorted(result.retrieved, key=lambda item: item.rank)
+            ]
+        )
+        seen["error"] = None if result.error is None else result.error.type
+    state = _review(result)
+    return CaseReport(
+        case_id=case.id,
+        scenario=case.scenario,
+        split=case.split,
+        query=case.query,
+        expected=case.expected.model_dump(),
+        observed=seen,
+        outcomes=outcomes,
+        review={"correctness": state, "grounding": state},
+    )
+
+
+def _digest(results: ResultSet) -> str:
+    content = results.model_dump(mode="json")
+    content["results"].sort(key=lambda record: record["case_id"])
+    payload = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _corpus_differences(corpus: Corpus, cases: tuple[CaseReport, ...]) -> dict[str, object]:
+    """Facts only: a label may name a missing document on purpose."""
+    known = set(corpus.ids)
+
+    def unknown(ids: list[str]) -> list[str]:
+        return sorted(set(ids) - known)
+
+    found: dict[str, dict[str, list[str]]] = {"expected_evidence": {}, "retrieved": {}, "cited": {}}
+    for case in cases:
+        seen = case.observed or {}
+        for kind, ids in (
+            ("expected_evidence", case.expected["evidence"] or []),
+            ("retrieved", [item["id"] for item in seen.get("retrieved") or []]),
+            ("cited", seen.get("citations") or []),
+        ):
+            if unknown(ids):
+                found[kind][case.case_id] = unknown(ids)
+    return {
+        "corpus_version": corpus.corpus_version,
+        "ids": sorted(known),
+        "not_in_corpus": found,
+    }

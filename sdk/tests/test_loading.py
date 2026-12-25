@@ -77,7 +77,7 @@ def test_escalation_is_independent_of_abstention(write: Write) -> None:
         (expect(answer_checks={}), "expected.answer_checks", "at least one"),
         (expect(answer_checks={"must_include": [""]}), "expected.answer_checks", "pattern"),
         (
-            expect(answer_checks={"must_include": ["Often"], "must_not_include": ["ten"]}),
+            expect(answer_checks={"must_include": ["Ten days"], "must_not_include": ["ten"]}),
             "expected.answer_checks",
             "occurs in",
         ),

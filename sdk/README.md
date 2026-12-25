@@ -5,10 +5,13 @@ Requires Python 3.12 or later.
 ## What works today
 
 - Versioned contracts and strict loading for evaluation datasets, saved results and corpus inventories.
+- Offline scoring of saved results, with JSON and Markdown reports: `applied-ai eval run`.
+- Capturing results from your own Python function.
 - `applied-ai eval check` and `applied-ai eval schema`.
 - `FakeProvider`, an offline stand-in for a model.
 
-Not implemented yet: scoring, reports, comparison, the runtime, live providers and deployment.
+Not implemented yet: comparing two runs, failure diagnostics, release gates, human-review
+import, the runtime, live providers and deployment.
 
 ## Install and try it
 
@@ -17,7 +20,7 @@ From the repository root:
 ```console
 python -m pip install ./sdk
 python examples/procurement/demo.py
-applied-ai eval check examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json
+applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json --k 1 --out reports/demo
 ```
 
 Installation downloads Pydantic. Running the commands needs no network, account or key.
@@ -55,8 +58,8 @@ applied-ai eval check cases.jsonl run.jsonl
 `applied-ai eval schema` prints the full JSON Schema, and
 [`examples/standalone-eval`](../examples/standalone-eval/README.md) has a larger set. A corpus
 inventory (`--corpus`) is one JSON object:
-`{"kind": "corpus", "schema_version": 1, "ids": ["kettle-manual"]}`. It is validated, but not yet
-compared with your evidence IDs.
+`{"kind": "corpus", "schema_version": 1, "ids": ["kettle-manual"]}`. `eval run` lists IDs
+that are not in it; that is information, not a failure.
 
 - `null` or an omitted field means *not labelled* or *not recorded*. An empty list means *explicitly none*.
 - `abstained` and `escalated` are separate, reported by your application.
@@ -79,6 +82,11 @@ print(dataset.fingerprint)
 print(check_compatibility(dataset, results).status)
 ```
 
+A results header may declare `subset`, the case IDs the producer chose to run. It must be
+non-empty, without repeats, and hold the `case_id` of every result; otherwise the file is
+invalid. A subset that names an unknown case, or every case, makes the results `incompatible`,
+and `--allow-version-mismatch` does not override that.
+
 Models validate as strictly in Python as from files. Their fields cannot be reassigned, but
 lists and dictionaries inside them can be changed, so `check_compatibility` validates a fresh
 copy and raises `SchemaError` for an invalid change.
@@ -91,7 +99,183 @@ query and `metadata`, so put annotations in `notes`, not `metadata`. This input 
 identifies what was asked, not how it is labelled: correcting a label does not change it and
 needs no new run of your application. A changed `dataset_version` is still `incompatible`. The status is `verified` when the
 ID and fingerprint match, `unverified` when the fingerprint is absent, and `incompatible` when
-the ID, version or fingerprint differs or a case ID is unknown.
+the ID, version or fingerprint differs, a case ID is unknown, evidence granularity differs or
+the declared subset does not fit the dataset.
+
+## Scoring
+
+```console
+applied-ai eval run cases.jsonl run.jsonl --k 5 --out reports/first
+```
+
+```python
+from applied_ai.evaluation import evaluate, load_dataset, load_results
+
+report = evaluate(load_dataset("cases.jsonl"), load_results("run.jsonl"), k=5)
+print(report.summary())
+for failure in report.failures():
+    print(failure.case_id, failure.metric, failure.outcome.state, failure.outcome.detail)
+report.save("reports/first")  # report.json and report.md
+```
+
+Scoring needs no network, provider or server. Exit code 0 means the evaluation ran, even if
+cases failed; there are no release gates yet. 2 means the input was invalid or incompatible.
+
+| Metric | Passes when | Not applicable when |
+|---|---|---|
+| `evidence_recall` | every expected evidence ID is in the top `k` ranks | no expected evidence |
+| `citation_coverage` | every expected citation is cited | no expected citations |
+| `unexpected_citations` | nothing else is cited | citations unlabelled, or not exhaustive |
+| `citation_precision` | every citation is expected | not exhaustive, none expected, or nothing cited |
+| `citations_retrieved` | every cited ID was retrieved | nothing cited |
+| `abstention` | `abstained` matches `behavior` | no `behavior` |
+| `escalation` | `escalated` matches `escalate` | no `escalate` |
+| `answer_checks` | required phrases present, banned ones absent | no checks |
+
+- Each case is `pass`, `fail`, `unknown` (your results lack the field), `error` (no result, a
+  system error or a broken metric), `needs_review` or `not_applicable`.
+- The **pass rate** is `pass / applicable`, where applicable is everything but `not_applicable`.
+  With nothing applicable it is `n/a`. A missing result stays in the denominator. There is no
+  overall composite score.
+
+### Reading the mean
+
+Some metrics also record a number per case. Its mean is reported beside the pass rate:
+
+| Metric | Mean of | Better |
+|---|---|---|
+| `evidence_recall`, `citation_coverage`, `citations_retrieved`, `citation_precision` | score: a fraction | higher |
+| `unexpected_citations` | count: unexpected citations per case | lower |
+| custom metric that sets `score` | score | unspecified |
+
+The mean covers **only the scored cases** (passed or failed, with a number). A missing or
+failed result is left out of it, not counted as zero, so the mean can look better when results
+are missing. Read it with `scored / applicable`: reports mark it **incomplete** when the two
+differ. `report.json` gives `score_type`, `direction`, `scored`, `unscored` and
+`scoring_coverage` (`scored / applicable`) for each metric.
+
+With non-exhaustive citation labels, unexpected citations are shown as informational: they
+neither pass nor fail and do not enter the mean.
+
+### Answer checks
+
+`answer_checks` is a whole-phrase check, not a judgment of correctness: correctness and
+grounding are listed as needing human review. Both sides are first normalised with Unicode
+NFKC and case folding, format characters such as zero-width joiners are removed and spaces
+collapsed. A phrase then matches only where it does not cut a word or a number:
+
+- `21 days` does not match `121 days`, `ten` does not match `often`, and `21` does not match
+  `1.21`, `21,000` or `21days`. Punctuation around a phrase is fine: `(21)`, `21%`, `21.`.
+- Letters, digits, combining marks and `_` join words. `.`, `,` and the Arabic decimal and
+  thousands separators join digits. Every other character separates.
+- **List every form you mean.** `14 day` does not match `14 days`. Arabic prefixes are part of
+  the word, so `العاشرة` does not match `والعاشرة`. Diacritics count. This matters most for
+  `must_not_include`, where a form you did not list passes.
+- Scripts written without spaces (Chinese, Japanese, Thai) are not supported by this check.
+- It cannot read meaning: `allowed` matches `not allowed`, and `10` matches `10:30`.
+
+The same rule rejects a dataset whose banned phrase occurs in a required phrase or in the
+expected answer.
+
+### What files contain
+
+| Content | Saved results (`save_results`) | `report.json` | `report.md` |
+|---|---|---|---|
+| Queries, scenario, split, expected labels (including `answer` and `answer_checks`) | no | yes | queries and labels; scenario as headings |
+| Answers, abstention and escalation flags, citation IDs, error type | yes | yes | yes |
+| Retrieved IDs and ranks | yes | yes, with scores | yes, with scores |
+| Latency and usage | yes | yes | yes |
+| Retrieved text, error message | yes | no | no |
+| `settings`, result `metadata`, `run_id` | yes | no | no |
+| Case `metadata`, `notes` | no | no | no |
+| System name and version, fingerprints, subset | yes | yes | name, version, fingerprints of the dataset |
+| Corpus IDs and differences | no | yes | differences and the ID count |
+| Outcome details (may quote IDs, check phrases, or whatever a custom metric writes) | no | yes | yes |
+
+`report.json` also holds a SHA-256 of the whole result set, settings included, so a changed
+setting changes the report without the value appearing in it. **Do not put secrets in
+`settings`:** saved results keep them. Treat every file as you would the data.
+
+`report.json` declares `report_version` 2. Each metric has its own version, recorded under
+`metric_versions`: `answer_checks` is at version 2 (whole-phrase matching).
+
+A `Report` cannot be modified after scoring: its dictionaries raise `TypeError` and its lists
+are tuples. `report.to_dict()` returns an ordinary, detached copy.
+
+### Label corrections and dataset versions
+
+A report records an input fingerprint (what your application was asked) and a label
+fingerprint (how it is judged: expected values, scenario, split, granularity). After
+correcting a label, score the same results again; no new run is needed. If you also raised
+`dataset_version`, scoring is refused unless you pass `--allow-version-mismatch`
+(`allow_version_mismatch=True`). That works only when the dataset ID, input fingerprint, case
+IDs and any declared granularity agree, and the report is marked `RESCORED`.
+
+### Capturing results
+
+```python
+from applied_ai.evaluation import CaseInput, capture, load_dataset, save_results
+
+
+def answer(case: CaseInput) -> dict:
+    # case has id, query and metadata. It never sees labels, scenario or notes.
+    return {
+        "answer": "Monthly.",
+        "abstained": False,
+        "retrieved": [{"id": "kettle-manual", "rank": 1}],
+        "citations": ["kettle-manual"],
+    }
+
+
+results = capture(
+    load_dataset("cases.jsonl"),
+    answer,
+    system={"name": "my-bot", "version": "2"},
+    settings={"top_k": 5},
+    evidence_granularity="document",
+)
+save_results(results, "candidate.jsonl")
+```
+
+Return any result field except `case_id`; `capture` binds it to the case and times the call.
+
+- An exception from your function is recorded as that case's error **by type name only**. An
+  invalid return value is recorded as `InvalidOutput`, naming at most a result field and the
+  rule it broke. `KeyboardInterrupt` and `SystemExit` stop the run.
+- Arguments `capture` cannot use (`system`, `settings`, `evidence_granularity`, `case_ids`, a
+  non-callable) raise `ConfigError` before any case runs. An invalid dataset raises
+  `SchemaError`.
+- Only synchronous functions are supported. An `async def` function or callable object is
+  refused before any case runs. A plain function that returns an awaitable is found at its
+  first call, and `capture` stops there.
+- `case_ids=[...]` runs a subset, each ID once. The report says the run is partial and how many
+  cases were selected. A selected case without a result is reported separately as incomplete.
+
+### Custom metrics
+
+```python
+from applied_ai.evaluation import Case, Outcome, Result, evaluate, load_dataset, load_results
+
+
+class ShortAnswer:
+    name = "short_answer"
+    version = "1"
+
+    def score(self, case: Case, result: Result) -> Outcome:
+        if result.answer is None:
+            return Outcome.unknown("no answer recorded")
+        return Outcome.from_bool(len(result.answer) <= 200)
+
+
+report = evaluate(
+    load_dataset("cases.jsonl"), load_results("run.jsonl"), extra_metrics=[ShortAnswer()]
+)
+print(report.metrics()["short_answer"].pass_rate)
+```
+
+A metric gets copies, and is called only for cases with a successful result. If it raises, that
+case is an `error` for that metric and the run continues. `Outcome.from_bool` takes `True` or
+`False` only, so a string such as `"false"` cannot pass by accident.
 
 ## Offline provider
 

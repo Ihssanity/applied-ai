@@ -85,7 +85,12 @@ def test_header_and_encoding_errors_say_what_to_do(write: Write) -> None:
 
 
 def test_errors_module_declares_its_public_names() -> None:
-    assert errors.__all__ == ["AppliedAIError", "SchemaError"]
+    assert errors.__all__ == [
+        "AppliedAIError",
+        "ConfigError",
+        "IncompatibleError",
+        "SchemaError",
+    ]
 
 
 def dataset(*cases: Case) -> Dataset:
@@ -130,6 +135,17 @@ def test_readme_file_examples_load(tmp_path: Path) -> None:
         path.write_text(block.split("```")[0], encoding="utf-8")
     report = check_compatibility(load_dataset(dataset_file), load_results(results_file))
     assert (report.status, report.missing_case_ids) == ("verified", ())
+
+
+def test_readme_python_examples_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    text = README.read_text(encoding="utf-8")
+    names = ("cases.jsonl", "run.jsonl")
+    for name, block in zip(names, text.split("```jsonl\n")[1:], strict=True):
+        (tmp_path / name).write_text(block.split("```")[0], encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    for block in text.split("```python\n")[1:]:
+        exec(compile(block.split("```")[0], "README.md", "exec"), {"__name__": "readme"})
+    assert (tmp_path / "candidate.jsonl").is_file()
 
 
 def test_results_header_only_needs_a_system(write: Write) -> None:

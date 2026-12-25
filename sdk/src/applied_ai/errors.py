@@ -1,6 +1,6 @@
 """Exceptions raised by the SDK."""
 
-__all__ = ["AppliedAIError", "SchemaError"]
+__all__ = ["AppliedAIError", "ConfigError", "IncompatibleError", "SchemaError"]
 
 
 def _printable(text: str) -> str:
@@ -10,6 +10,17 @@ def _printable(text: str) -> str:
 
 class AppliedAIError(Exception):
     """Base class for every SDK error."""
+
+
+class ConfigError(AppliedAIError, ValueError):
+    """An SDK function was called with something it cannot use.
+
+    It stops the call; a failure inside your application is recorded per case instead.
+    """
+
+
+class IncompatibleError(AppliedAIError):
+    """Saved results do not belong to the dataset they are being scored against."""
 
 
 class SchemaError(AppliedAIError):

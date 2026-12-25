@@ -32,7 +32,9 @@ def test_help_and_version(args: tuple[str, ...]) -> None:
     assert "applied-ai" in done.stdout
 
 
-@pytest.mark.parametrize("args", [(), ("eval",), ("eval", "run"), ("eval", "check"), ("run",)])
+@pytest.mark.parametrize(
+    "args", [(), ("eval",), ("eval", "run", "a.jsonl"), ("eval", "check"), ("run",)]
+)
 def test_usage_errors_exit_2(args: tuple[str, ...]) -> None:
     done = cli(*args)
     assert done.returncode == 2

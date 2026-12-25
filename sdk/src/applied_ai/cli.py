@@ -11,6 +11,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from applied_ai import __version__
 from applied_ai.errors import AppliedAIError
@@ -66,6 +67,36 @@ def _check(args: argparse.Namespace) -> int:
     return _INVALID if report.status == "incompatible" else 0
 
 
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    from applied_ai.evaluation import evaluate, load_corpus, load_dataset, load_results
+
+    if args.out is not None:
+        inputs = [Path(p).resolve() for p in (args.cases, args.results, args.corpus) if p]
+        if any(Path(args.out, name).resolve() in inputs for name in ("report.json", "report.md")):
+            raise AppliedAIError("--out would overwrite an input file")
+    report = evaluate(
+        load_dataset(args.cases),
+        load_results(args.results),
+        corpus=None if args.corpus is None else load_corpus(args.corpus),
+        k=args.k,
+        allow_version_mismatch=args.allow_version_mismatch,
+    )
+    # Save first: printing can stop at a closed pipe.
+    if args.out is not None:
+        report.save(args.out)
+    print(report.summary())
+    if args.out is not None:
+        print(f"\nwrote report.json and report.md to {args.out}")
+    return 0
+
+
 def _schema(args: argparse.Namespace) -> int:
     from applied_ai.evaluation.schema import (
         Case,
@@ -102,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
         "check",
         help="validate evaluation files (does not score them)",
         description="Validate a dataset and, optionally, saved results and a corpus inventory. "
-        "Nothing is scored.",
+        "Nothing is scored: use 'eval run'.",
         epilog="Exit codes: 0 valid (warnings possible), 2 invalid or incompatible.",
     )
     check.add_argument("cases", metavar="CASES", help="dataset JSONL file")
@@ -110,9 +141,31 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--corpus",
         metavar="FILE",
-        help="corpus inventory JSON file (validated, not yet compared with evidence IDs)",
+        help="corpus inventory JSON file (validated only; 'eval run' compares IDs)",
     )
     check.set_defaults(run=_check)
+
+    run = actions.add_parser(
+        "run",
+        help="score saved results",
+        description="Score saved results against a dataset, offline. Cases without a result "
+        "count as errors.",
+        epilog="Exit codes: 0 evaluation completed (failed cases included), 2 invalid or "
+        "incompatible input. There are no release gates yet.",
+    )
+    run.add_argument("cases", metavar="CASES", help="dataset JSONL file")
+    run.add_argument("results", metavar="RESULTS", help="saved results JSONL file")
+    run.add_argument("--corpus", metavar="FILE", help="corpus inventory JSON file")
+    run.add_argument(
+        "--k", type=_positive, default=5, help="rank cutoff for evidence recall (default: 5)"
+    )
+    run.add_argument("--out", metavar="DIR", help="write report.json and report.md here")
+    run.add_argument(
+        "--allow-version-mismatch",
+        action="store_true",
+        help="rescore results from another dataset version whose inputs are identical",
+    )
+    run.set_defaults(run=_evaluate)
 
     schema = actions.add_parser(
         "schema",

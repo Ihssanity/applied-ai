@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "applied-ai"
 version = "0.0.0"
-description = "Standalone RAG evaluation and a small runtime for applied AI applications"
+description = "Standalone, offline RAG evaluation for applied AI applications"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"

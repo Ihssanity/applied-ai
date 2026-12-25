@@ -1,4 +1,4 @@
-"""Strict UTF-8 loading with errors that name file, line and field."""
+"""Strict UTF-8 loading with errors that name file, line and field, and result saving."""
 
 import json
 import math
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from applied_ai.errors import SchemaError
+from applied_ai.errors import AppliedAIError, SchemaError, _printable
 from applied_ai.evaluation.schema import (
     SCHEMA_VERSION,
     Case,
@@ -19,6 +19,7 @@ from applied_ai.evaluation.schema import (
     ResultSet,
     ResultSetHeader,
     _schema_error,
+    _snapshot,
 )
 
 type StrPath = str | os.PathLike[str]
@@ -142,13 +143,30 @@ def load_results(path: StrPath) -> ResultSet:
     """A header with no results is valid: every case is then missing."""
     name = os.fspath(path)
     header, results = _load_jsonl(name, "results", ResultSetHeader, Result, "case_id")
-    return ResultSet(
-        system=header.system,
-        dataset=header.dataset,
-        evidence_granularity=header.evidence_granularity,
-        settings=header.settings,
-        results=results,
-    )
+    try:
+        return ResultSet(
+            system=header.system,
+            dataset=header.dataset,
+            evidence_granularity=header.evidence_granularity,
+            settings=header.settings,
+            subset=header.subset,
+            results=results,
+        )
+    except ValidationError as error:  # rules that span the header and the records
+        raise _schema_error(name, error) from None
+
+
+def save_results(results: ResultSet, path: StrPath) -> None:
+    """Write a result set as JSONL that ``load_results`` reads back unchanged."""
+    name = os.fspath(path)
+    content = _snapshot(results, "<results>").model_dump(mode="json")
+    records = content.pop("results")
+    lines = [json.dumps(item, ensure_ascii=False, allow_nan=False) for item in [content, *records]]
+    try:
+        Path(name).write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    except (OSError, ValueError) as error:
+        reason = getattr(error, "strerror", None) or "not a usable path"
+        raise AppliedAIError(_printable(f"cannot write {name}: {reason}")) from None
 
 
 def load_corpus(path: StrPath) -> Corpus:
