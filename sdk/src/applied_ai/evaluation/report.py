@@ -5,19 +5,24 @@ producer error messages, producer settings and metadata are never copied into it
 be modified after scoring.
 """
 
+import contextlib
 import json
 import os
 import re
+import shutil
 import statistics
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from applied_ai.errors import AppliedAIError, _printable
+from applied_ai.evaluation.diagnostics import Diagnostic, diagnose
 from applied_ai.evaluation.metrics import Outcome, State
+from applied_ai.evaluation.schema import _hash
 
-REPORT_VERSION = 2
+REPORT_VERSION = 4
 _NOT_PASSED = (State.FAIL, State.UNKNOWN, State.ERROR, State.NEEDS_REVIEW)
 
 
@@ -131,6 +136,7 @@ class CaseReport:
     observed: dict[str, Any] | None  # None when the system returned no result
     outcomes: dict[str, Outcome]
     review: dict[str, State]  # correctness and grounding, which only a person can judge
+    review_subject: str | None  # what a review must name; None when there is nothing to judge
 
     def __post_init__(self) -> None:
         _seal(self)
@@ -159,6 +165,38 @@ def _scored(tally: Tally) -> str:
     return "" if tally.score_type is None else f"{tally.scored}/{tally.applicable}"
 
 
+def _replace(path: Path, content: bytes) -> None:
+    """Put a new file at ``path`` instead of writing into the old one, which another name
+    (a hard link) may share. A failure leaves the old file as it was.
+    """
+    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        with open(temporary, "xb") as stream:
+            if os.name == "posix":  # keep a mode someone tightened
+                with contextlib.suppress(FileNotFoundError):
+                    shutil.copymode(path, temporary)
+            stream.write(content)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _write_files(directory: str | os.PathLike[str], files: dict[str, str]) -> None:
+    target = Path(directory)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            _replace(target / name, content.encode("utf-8"))
+    except (OSError, ValueError) as error:
+        reason = getattr(error, "strerror", None) or "not a usable path"
+        message = f"cannot write report to {os.fspath(directory)}: {reason}"
+        raise AppliedAIError(_printable(message)) from None
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+
+
 def _code(value: object) -> str:
     """Untrusted text as a Markdown code span: no HTML, links or formatting."""
     text = _printable(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
@@ -180,9 +218,21 @@ class Report:
     compatibility: dict[str, Any]
     corpus: dict[str, Any] | None
     cases: tuple[CaseReport, ...]
+    selection: tuple[str, ...] | None  # the case IDs the evaluator was asked to score
+    reviews: dict[str, Any] | None  # which human reviews applied and which were stale
 
     def __post_init__(self) -> None:
         _seal(self)
+
+    @property
+    def partial(self) -> bool:
+        """Only some cases were scored or run. Never a release result."""
+        return self.selection is not None or self.results["subset"] is not None
+
+    def diagnostics(self) -> list[Diagnostic]:
+        """Likely causes of what went wrong, by case. Derived from the report alone."""
+        inventory = None if self.corpus is None else frozenset(self.corpus["ids"])
+        return [item for case in self.cases for item in diagnose(case, self.k, inventory)]
 
     def metrics(self, scenario: str | None = None) -> dict[str, Tally]:
         chosen = [case for case in self.cases if scenario in (None, case.scenario)]
@@ -233,7 +283,17 @@ class Report:
             )
         missing = set(self.compatibility["missing_case_ids"])
         subset, total = self.results["subset"], len(self.cases)
-        if subset is not None:  # always a proper subset: anything else is incompatible
+        if self.selection is not None:
+            notices.append(
+                f"PARTIAL EVALUATION: only {total} selected case(s) were scored; "
+                f"never a release result"
+            )
+        if self.reviews is not None and self.reviews["stale"]:
+            stale = ", ".join(self.reviews["stale"])
+            notices.append(f"STALE REVIEWS: not applied, the result or labels changed: {stale}")
+        if subset is not None and self.selection is not None:
+            notices.append(f"PARTIAL RUN: the producer selected {len(subset)} case(s)")
+        elif subset is not None:  # always a proper subset: anything else is incompatible
             notices.append(
                 f"PARTIAL RUN: the producer selected {len(subset)} of {total} cases; "
                 f"the rest have no result and count as errors where they apply"
@@ -253,6 +313,12 @@ class Report:
         measured = outcome.score is not None and outcome.detail != ""
         return outcome.state is State.NOT_APPLICABLE and measured
 
+    def _ranked(self, case_id: str, ids: tuple[str, ...]) -> list[str]:
+        [case] = [case for case in self.cases if case.case_id == case_id]
+        assert case.observed is not None  # it retrieved these
+        ranks = {item["id"]: item["rank"] for item in reversed(case.observed["retrieved"])}
+        return [f"{item} (rank {ranks[item]})" for item in ids]
+
     def _corpus_lines(self) -> list[str]:
         if self.corpus is None:
             return []
@@ -260,7 +326,8 @@ class Report:
         for kind in ("expected_evidence", "retrieved", "cited"):
             for case_id, ids in self.corpus["not_in_corpus"][kind].items():
                 what = kind.replace("_", " ")
-                lines.append(f"{case_id}: {what} not in inventory: {', '.join(ids)}")
+                shown = self._ranked(case_id, ids) if kind == "retrieved" else ids
+                lines.append(f"{case_id}: {what} not in inventory: {', '.join(shown)}")
         return lines
 
     def summary(self) -> str:
@@ -310,15 +377,38 @@ class Report:
                 f"{self._label(failure.metric)}: {failure.outcome.detail}"
             )
         for case in self.cases:
+            for kind, state in case.review.items():
+                if state is State.FAIL:
+                    tail.append(f"FAIL {case.case_id} {kind}: human review")
+        for case in self.cases:
             for name in self.metric_versions:
                 if self._informational(case, name):
                     tail.append(
                         f"INFO {case.case_id} {self._label(name)}: informational, not pass or "
                         f"fail: {case.outcomes[name].detail}"
                     )
+        diagnostics = self.diagnostics()
+        if diagnostics:
+            tail += ["", "diagnostics (likely causes, not proof):"]
+        for item in diagnostics:
+            tail.append(
+                f"{item.case_id} {item.code} ({item.certainty}): {item.explanation} "
+                f"Next: {item.next_experiment}"
+            )
+            if self.selection is not None:  # a focused look: show the evidence too
+                tail += [f"  - {fact}" for fact in item.facts]
+                tail += [f"  rerun: {step}" for step in item.reproduce]
         return "\n".join(_printable(line).rstrip() for line in [*header, *table, *tail])
 
+    def content_sha256(self) -> str:
+        """A checksum of everything exported. It detects edits; it authenticates nobody."""
+        return _hash(self._content())
+
     def to_dict(self) -> dict[str, Any]:
+        content = self._content()
+        return {**content, "content_sha256": _hash(content)}
+
+    def _content(self) -> dict[str, Any]:
         def tallies(metrics: dict[str, Tally]) -> dict[str, Any]:
             return {name: tally.to_dict() for name, tally in metrics.items()}
 
@@ -335,6 +425,10 @@ class Report:
             "scenarios": {name: tallies(self.metrics(name)) for name in self.scenarios()},
             "abstention_failures": self.abstention_failures(),
             "review": self.review(),
+            "scoring": _thaw(self.scoring),
+            "selection": _thaw(self.selection),
+            "reviews": _thaw(self.reviews),
+            "diagnostics": [item.to_dict() for item in self.diagnostics()],
             "cases": [
                 {
                     "case_id": case.case_id,
@@ -348,13 +442,14 @@ class Report:
                         for name, o in case.outcomes.items()
                     },
                     "review": {kind: state.value for kind, state in case.review.items()},
+                    "review_subject": case.review_subject,
                 }
                 for case in self.cases
             ],
         }
 
     def to_json(self) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        return _json(self.to_dict())
 
     def _table(self, metrics: dict[str, Tally]) -> list[str]:
         lines = [
@@ -401,8 +496,11 @@ class Report:
             "",
             "## Human review",
             "",
-            f"Correctness: {review['correctness']['needs_review']} need review. "
-            f"Grounding: {review['grounding']['needs_review']} need review.",
+            *[
+                f"{kind.title()}: {counts['pass']} passed, {counts['fail']} failed, "
+                f"{counts['needs_review']} need review."
+                for kind, counts in review.items()
+            ],
             "",
             "## By scenario",
         ]
@@ -412,6 +510,7 @@ class Report:
             lines += ["", "## Corpus inventory", ""]
             lines += [f"- {_code(line)}" for line in self._corpus_lines()]
         lines += ["", "## Cases"]
+        diagnostics = self.diagnostics()
         for case in self.cases:
             lines += ["", f"### {_code(case.case_id)}", "", f"- Query: {_code(case.query)}"]
             labels = {name: value for name, value in case.expected.items() if value is not None}
@@ -429,16 +528,23 @@ class Report:
                 elif self._informational(case, metric):
                     label = self._label(metric)
                     lines.append(f"- {label}: informational, not pass or fail{detail}")
+            judged = [
+                f"{kind} **{state.value}**"
+                for kind, state in case.review.items()
+                if state in (State.PASS, State.FAIL, State.NEEDS_REVIEW)
+            ]
+            if judged:
+                subject = _code(case.review_subject)
+                lines.append(f"- review: {', '.join(judged)}; review_subject {subject}")
+            for item in diagnostics:
+                if item.case_id != case.case_id:
+                    continue
+                lines.append(f"- diagnosis **{item.code}** ({item.certainty}): {item.explanation}")
+                lines += [f"  - observed: {_code(fact)}" for fact in item.facts]
+                lines.append(f"  - next: {item.next_experiment}")
+                lines += [f"  - rerun: {_code(step)}" for step in item.reproduce]
         return "\n".join(lines) + "\n"
 
     def save(self, directory: str | os.PathLike[str]) -> None:
         """Write ``report.json`` and ``report.md``, replacing earlier ones."""
-        target = Path(directory)
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-            (target / "report.json").write_bytes(self.to_json().encode("utf-8"))
-            (target / "report.md").write_bytes(self.to_markdown().encode("utf-8"))
-        except (OSError, ValueError) as error:
-            reason = getattr(error, "strerror", None) or "not a usable path"
-            message = f"cannot write report to {os.fspath(directory)}: {reason}"
-            raise AppliedAIError(_printable(message)) from None
+        _write_files(directory, {"report.json": self.to_json(), "report.md": self.to_markdown()})

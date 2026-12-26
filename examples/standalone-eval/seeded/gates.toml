@@ -1,0 +1,19 @@
+# EXAMPLE thresholds for this synthetic demonstration only. They are not a release
+# standard: agree your own before you look at candidate results.
+
+[[gate]]
+metric = "abstention"
+split = "heldout"
+expected_behavior = "abstain"
+max_failures = 0
+
+[[gate]]
+metric = "evidence_recall"
+min_pass_rate = 1.0
+
+[[gate]]
+metric = "answer_checks"
+min_pass_rate = 1.0
+
+[[gate]]
+max_regressions = 0

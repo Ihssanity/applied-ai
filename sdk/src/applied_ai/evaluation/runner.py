@@ -6,10 +6,12 @@ import re
 from collections.abc import Sequence
 
 from applied_ai import __version__
-from applied_ai.errors import IncompatibleError
+from applied_ai.errors import IncompatibleError, SchemaError
+from applied_ai.evaluation.capturing import _selected
 from applied_ai.evaluation.metrics import (
     BUILTIN_METRICS,
     BUILTIN_SCORES,
+    REVIEW_KINDS,
     Metric,
     Outcome,
     State,
@@ -23,11 +25,15 @@ from applied_ai.evaluation.schema import (
     Dataset,
     Result,
     ResultSet,
+    Review,
     _compatibility,
+    _hash,
+    _review_subject,
     _snapshot,
 )
 
 _METRIC_NAME = re.compile(r"[a-z][a-z0-9_]*")
+_DIRECTIONS = ("higher_is_better", "lower_is_better", "unspecified")
 
 
 def evaluate(
@@ -38,6 +44,8 @@ def evaluate(
     k: int = 5,
     extra_metrics: Sequence[Metric] = (),
     allow_version_mismatch: bool = False,
+    case_ids: Sequence[str] | None = None,
+    reviews: Sequence[Review] | None = None,
 ) -> Report:
     """Score every case of ``dataset``; a case without a result counts as an error.
 
@@ -45,6 +53,10 @@ def evaluate(
     reported. Incompatible results raise ``IncompatibleError``. With
     ``allow_version_mismatch``, results for another dataset version are rescored if the
     dataset ID and input fingerprint match and nothing else differs.
+
+    ``case_ids`` scores only those cases and marks the report as partial: it can never pass
+    a gate. ``reviews`` are human judgments; one made for a different query, label, answer,
+    citation or evidence is stale and is not applied.
     """
     if type(k) is not int or k < 1:
         raise ValueError("k must be a positive integer")
@@ -56,18 +68,23 @@ def evaluate(
     custom = _named(extra_metrics)
     compatibility, source_version = _accept(dataset, results, allow_version_mismatch)
 
+    wanted = None if case_ids is None else _selected(case_ids, dataset)
+    judged = None if reviews is None else _by_case(reviews, dataset)
     by_case = {result.case_id: result for result in results.results}
+    granularity = dataset.evidence_granularity or results.evidence_granularity
     cases = tuple(
-        _score(case, by_case.get(case.id), k, custom)
+        _score(granularity, case, by_case.get(case.id), k, custom, (judged or {}).get(case.id))
         for case in sorted(dataset.cases, key=lambda case: case.id)
+        if wanted is None or case.id in wanted
     )
     versions = {name: version for name, (version, _) in BUILTIN_METRICS.items()}
     versions |= {name: metric.version for name, metric in custom.items()}
-    # A custom metric's direction is its author's business; say so instead of assuming.
+    # A custom metric's direction is its author's to declare; never assume one.
     scoring = BUILTIN_SCORES | {
-        name: ("mean_score", "unspecified")
-        for name in custom
-        if any(case.outcomes[name].score is not None for case in cases)
+        name: ("mean_score", _direction(metric))
+        for name, metric in custom.items()
+        if _direction(metric) != "unspecified"
+        or any(case.outcomes[name].score is not None for case in cases)
     }
     declared = results.dataset
     return Report(
@@ -93,13 +110,51 @@ def evaluate(
             "status": compatibility.status,
             "problems": list(compatibility.problems),
             "granularity_checked": compatibility.granularity_checked,
-            "missing_case_ids": sorted(compatibility.missing_case_ids),
+            "missing_case_ids": sorted(
+                case_id
+                for case_id in compatibility.missing_case_ids
+                if wanted is None or case_id in wanted
+            ),
             "rescored": source_version is not None,
             "source_version": source_version,
         },
         corpus=None if corpus is None else _corpus_differences(corpus, cases),
         cases=cases,
+        selection=None if wanted is None else tuple(sorted(wanted)),
+        reviews=None if judged is None else _review_record(judged, cases),
     )
+
+
+def _by_case(reviews: Sequence[Review], dataset: Dataset) -> dict[str, Review]:
+    judged: dict[str, Review] = {}
+    for review in reviews:
+        review = _snapshot(review, "<reviews>")
+        if review.case_id in judged:
+            raise SchemaError("<reviews>", f"two reviews for case {review.case_id}")
+        judged[review.case_id] = review
+    unknown = sorted(set(judged) - {case.id for case in dataset.cases})
+    if unknown:
+        raise IncompatibleError(
+            f"reviews name cases that the dataset does not have: {', '.join(unknown)}"
+        )
+    return judged
+
+
+def _review_record(judged: dict[str, Review], cases: tuple[CaseReport, ...]) -> dict[str, object]:
+    seen = {case.case_id: case.review_subject for case in cases if case.case_id in judged}
+    return {
+        "sha256": _hash([judged[case_id].model_dump(mode="json") for case_id in sorted(judged)]),
+        "applied": {
+            case_id: judged[case_id].reviewer
+            for case_id, subject in seen.items()
+            if judged[case_id].subject_sha256 == subject
+        },
+        "stale": [
+            case_id
+            for case_id, subject in seen.items()
+            if judged[case_id].subject_sha256 != subject
+        ],
+    }
 
 
 def _accept(
@@ -128,12 +183,20 @@ def _named(extra_metrics: Sequence[Metric]) -> dict[str, Metric]:
         name, version = metric.name, metric.version
         if not (isinstance(name, str) and _METRIC_NAME.fullmatch(name)):
             raise ValueError("a metric name uses lower-case letters, digits and underscores")
-        if name in BUILTIN_METRICS or name in named:
+        if name in BUILTIN_METRICS or name in named or name in REVIEW_KINDS:
             raise ValueError(f"metric name '{name}' is already used")
         if not (isinstance(version, str) and version):
             raise ValueError(f"metric '{name}' needs a version string")
+        if _direction(metric) not in _DIRECTIONS:
+            raise ValueError(f"metric '{name}' direction must be one of {', '.join(_DIRECTIONS)}")
         named[name] = metric
     return named
+
+
+def _direction(metric: Metric) -> str:
+    """The optional ``direction`` attribute of a custom metric."""
+    declared = getattr(metric, "direction", None)
+    return "unspecified" if declared is None else declared
 
 
 def _custom(metric: Metric, case: Case, result: Result | None) -> Outcome:
@@ -158,7 +221,14 @@ def _review(result: Result | None) -> State:
     return State.UNKNOWN if result.answer is None else State.NEEDS_REVIEW
 
 
-def _score(case: Case, result: Result | None, k: int, custom: dict[str, Metric]) -> CaseReport:
+def _score(
+    granularity: str | None,
+    case: Case,
+    result: Result | None,
+    k: int,
+    custom: dict[str, Metric],
+    review: Review | None,
+) -> CaseReport:
     outcomes = {name: score(case, result, k) for name, (_, score) in BUILTIN_METRICS.items()}
     outcomes |= {name: _custom(metric, case, result) for name, metric in custom.items()}
     seen = None
@@ -176,6 +246,18 @@ def _score(case: Case, result: Result | None, k: int, custom: dict[str, Metric])
         )
         seen["error"] = None if result.error is None else result.error.type
     state = _review(result)
+    judgments = {"correctness": state, "grounding": state}
+    subject = None
+    if result is not None and result.error is None:
+        subject = _review_subject(granularity, case, result)
+    if review is not None and review.subject_sha256 == subject:
+        for kind in judgments:
+            judgment = getattr(review, kind)
+            if judgment is None:
+                continue
+            if state is not State.NEEDS_REVIEW:
+                raise SchemaError("<reviews>", f"case {case.id} has no answer to judge for {kind}")
+            judgments[kind] = State(judgment)
     return CaseReport(
         case_id=case.id,
         scenario=case.scenario,
@@ -184,7 +266,8 @@ def _score(case: Case, result: Result | None, k: int, custom: dict[str, Metric])
         expected=case.expected.model_dump(),
         observed=seen,
         outcomes=outcomes,
-        review={"correctness": state, "grounding": state},
+        review=judgments,
+        review_subject=subject,
     )
 
 

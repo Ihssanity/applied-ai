@@ -33,7 +33,7 @@ def main(dist: Path) -> None:
         scripts = environment / ("Scripts" if sys.platform == "win32" else "bin")
         python, cli = scripts / "python", scripts / "applied-ai"
 
-        def run(*command: object) -> str:
+        def run(*command: object, expect: int = 0) -> str:
             # Run outside the repository so only the installed package can be imported.
             done = subprocess.run(
                 [str(part) for part in command],
@@ -44,7 +44,7 @@ def main(dist: Path) -> None:
                 errors="replace",
                 check=False,
             )
-            assert done.returncode == 0, f"{command}\n{done.stdout}\n{done.stderr}"
+            assert done.returncode == expect, f"{command}\n{done.stdout}\n{done.stderr}"
             return done.stdout
 
         run(python, "-m", "pip", "install", "--quiet", wheel)
@@ -57,6 +57,19 @@ def main(dist: Path) -> None:
         assert "evidence_recall@1" in scored, scored
         assert (report / "report.json").is_file() and (report / "report.md").is_file()
         run(cli, "eval", "schema")
+        # M2: diagnose a seeded failure, compare it with the baseline and fail the gates.
+        seeded = EXAMPLE / "seeded"
+        score = ("eval", "run", cases)
+        options = ("--corpus", EXAMPLE / "corpus.json", "--k", "2", "--out")
+        baseline = Path(temporary) / "baseline"
+        run(cli, *score, seeded / "baseline.jsonl", *options, baseline)
+        gated = ("--gates", seeded / "gates.toml", "--baseline", baseline / "report.json")
+        broken = Path(temporary) / "broken"
+        output = run(
+            cli, *score, seeded / "broken-c-generation.jsonl", *options, broken, *gated, expect=1
+        )
+        assert "generation_or_citation" in output and "gates: FAILED" in output, output
+        run(cli, "eval", "compare", broken / "report.json", baseline / "report.json")
         demo = run(python, ROOT / "examples" / "procurement" / "demo.py")
         assert "REQ-002: Missing required quote" in demo, demo
         run(python, "-c", "import applied_ai.providers, applied_ai.evaluation")

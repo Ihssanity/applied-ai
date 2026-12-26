@@ -7,9 +7,9 @@
 import hashlib
 import json
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -265,19 +265,37 @@ class Dataset(DatasetHeader):
 
         Case order, notes, object key order and the order inside label lists do not count.
         """
-        cases = []
-        for case in sorted(self.cases, key=lambda case: case.id):
-            expected = case.expected.model_dump(mode="json")
-            checks = expected["answer_checks"] or {}
-            for holder, names in (
-                (expected, ("evidence", "citations")),
-                (checks, ("must_include", "must_not_include")),
-            ):
-                for name in names:
-                    if holder.get(name) is not None:
-                        holder[name] = sorted(holder[name])
-            cases.append([case.id, expected, case.scenario, case.split])
-        return _hash({"cases": cases, "evidence_granularity": self.evidence_granularity})
+        return _label_fingerprint(
+            (
+                (case.id, case.expected.model_dump(mode="json"), case.scenario, case.split)
+                for case in self.cases
+            ),
+            self.evidence_granularity,
+        )
+
+
+def _canonical_labels(expected: dict[str, Any]) -> dict[str, Any]:
+    """Expected values with the order inside label lists removed. Changes ``expected``."""
+    checks = expected["answer_checks"] = dict(expected["answer_checks"] or {}) or None
+    for holder, names in (
+        (expected, ("evidence", "citations")),
+        (checks or {}, ("must_include", "must_not_include")),
+    ):
+        for name in names:
+            if holder.get(name) is not None:
+                holder[name] = sorted(holder[name])
+    return expected
+
+
+def _label_fingerprint(
+    cases: Iterable[tuple[str, dict[str, Any], str, str]], granularity: str | None
+) -> str:
+    """``cases`` are (ID, expected values as a dict, scenario, split), in any order."""
+    records = [
+        [case_id, _canonical_labels(dict(expected)), scenario, split]
+        for case_id, expected, scenario, split in sorted(cases, key=lambda case: case[0])
+    ]
+    return _hash({"cases": records, "evidence_granularity": granularity})
 
 
 class RetrievedEvidence(_Model):
@@ -364,6 +382,58 @@ class ResultSet(ResultSetHeader):
             if any(result.case_id not in selected for result in self.results):
                 raise ValueError("a result is outside the declared subset")
         return self
+
+
+Judgment = Literal["pass", "fail"]
+
+
+class Review(_Model):
+    """A person's judgment of one evaluated result. ``None`` means not judged.
+
+    ``subject_sha256`` is the ``review_subject`` that a report shows for the case. It binds the
+    judgment to the query, labels, answer, citations and retrieved evidence that were seen.
+    """
+
+    case_id: Id
+    subject_sha256: Fingerprint
+    correctness: Judgment | None = None
+    grounding: Judgment | None = None
+    reviewer: Id
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _judges_something(self) -> Self:
+        if self.correctness is None and self.grounding is None:
+            raise ValueError("needs a correctness or a grounding judgment")
+        return self
+
+
+class ReviewHeader(_Model):
+    kind: Literal["reviews"]
+    schema_version: Version
+
+
+def _review_subject(granularity: str | None, case: Case, result: Result) -> str:
+    """What a reviewer looked at. Any change to it makes an earlier review stale.
+
+    ``granularity`` is what the evidence IDs name: the dataset's declaration, otherwise the
+    results'. They cannot disagree.
+    """
+    retrieved = result.retrieved
+    return _hash(
+        {
+            "case": [case.id, case.query, case.metadata],
+            "expected": _canonical_labels(case.expected.model_dump(mode="json")),
+            "evidence_granularity": [granularity],
+            "answer": result.answer,
+            "abstained": result.abstained,
+            "escalated": result.escalated,
+            "citations": None if result.citations is None else sorted(result.citations),
+            "retrieved": None
+            if retrieved is None
+            else sorted([item.rank, item.id, item.text] for item in retrieved),
+        }
+    )
 
 
 class Corpus(_Model):

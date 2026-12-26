@@ -1,11 +1,13 @@
 """Command line interface.
 
-Exit codes: 0 success, 1 standard output was closed early, 2 invalid input or usage.
+Exit codes: 0 success or every gate passed, 1 a gate failed (or standard output was
+closed early), 2 invalid input, usage or incompatible files.
 """
 
 import argparse
 import contextlib
 import errno
+import hashlib
 import io
 import json
 import os
@@ -16,8 +18,13 @@ from pathlib import Path
 from applied_ai import __version__
 from applied_ai.errors import AppliedAIError
 
-_INVALID = 2
-_SCHEMA_KINDS = ("dataset", "results", "corpus")
+_GATE_FAILED, _INVALID = 1, 2
+_SCHEMA_KINDS = ("dataset", "results", "corpus", "reviews")
+# What --out writes. The manifest records a hash of each file, so that a later run replaces or
+# removes only what a command wrote and nobody has changed since.
+_REPORTS = ("report.json", "report.md")
+_VERDICTS = ("comparison.json", "comparison.md", "gates.json", "gates.md")
+_MANIFEST = ".applied-ai-outputs.json"
 
 
 def _ids(ids: Sequence[str]) -> str:
@@ -74,27 +81,156 @@ def _positive(value: str) -> int:
     return number
 
 
+def _not_ours(out: str, name: str) -> AppliedAIError:
+    return AppliedAIError(
+        f"--out {out}: {name} was not written by this command, or was changed since. "
+        "Nothing was touched; use a fresh directory"
+    )
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _plain_file(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()  # writing through a link changes its target
+
+
+def _manifest(out: str) -> dict[str, str]:
+    path = Path(out, _MANIFEST)
+    if not _present(path):
+        return {}
+    if _plain_file(path):
+        with contextlib.suppress(ValueError, KeyError, TypeError, RecursionError):
+            files = json.loads(path.read_bytes())["applied_ai_outputs"]
+            if isinstance(files, dict):
+                return files
+    raise _not_ours(out, _MANIFEST)
+
+
+def _claim(out: str, names: Sequence[str], *inputs: str | None) -> None:
+    """Refuse ``out`` if the command would replace or remove a file that is not its own.
+
+    Then remove the verdicts of an earlier run: one must not sit beside this run, or survive
+    its failure.
+    """
+    try:
+        kept = [Path(p).resolve() for p in inputs if p]
+        every = (*_REPORTS, *_VERDICTS, _MANIFEST)
+        if any(Path(out, name).resolve() in kept for name in every):
+            raise AppliedAIError("--out would overwrite an input file")
+        ours = _manifest(out)
+        for name in names:
+            path = Path(out, name)
+            if _present(path) and not (_plain_file(path) and ours.get(name) == _digest(path)):
+                raise _not_ours(out, name)
+        for name in _VERDICTS:
+            Path(out, name).unlink(missing_ok=True)
+    except (OSError, ValueError):
+        raise AppliedAIError(f"cannot write report to {out}: the path is not usable") from None
+
+
+def _record(out: str, names: Sequence[str]) -> None:
+    from applied_ai.evaluation.report import _replace
+
+    try:
+        files = _manifest(out) | {name: _digest(Path(out, name)) for name in names}
+        content = json.dumps({"applied_ai_outputs": files}, indent=2, sort_keys=True) + "\n"
+        _replace(Path(out, _MANIFEST), content.encode("utf-8"))
+    except (OSError, ValueError):
+        raise AppliedAIError(f"cannot write report to {out}: cannot write {_MANIFEST}") from None
+
+
 def _evaluate(args: argparse.Namespace) -> int:
-    from applied_ai.evaluation import evaluate, load_corpus, load_dataset, load_results
+    from applied_ai.evaluation import (
+        check_gates,
+        compare,
+        evaluate,
+        load_corpus,
+        load_dataset,
+        load_gates,
+        load_report,
+        load_results,
+        load_reviews,
+    )
 
     if args.out is not None:
-        inputs = [Path(p).resolve() for p in (args.cases, args.results, args.corpus) if p]
-        if any(Path(args.out, name).resolve() in inputs for name in ("report.json", "report.md")):
-            raise AppliedAIError("--out would overwrite an input file")
+        _claim(
+            args.out,
+            (*_REPORTS, *_VERDICTS),
+            args.cases,
+            args.results,
+            args.corpus,
+            args.reviews,
+            args.gates,
+            args.baseline,
+        )
+    # Read the rules and the baseline first: a bad one must stop the run before anything.
+    gates = None if args.gates is None else load_gates(args.gates)
+    baseline = None if args.baseline is None else load_report(args.baseline)
     report = evaluate(
         load_dataset(args.cases),
         load_results(args.results),
         corpus=None if args.corpus is None else load_corpus(args.corpus),
         k=args.k,
         allow_version_mismatch=args.allow_version_mismatch,
+        case_ids=args.case,
+        reviews=None if args.reviews is None else load_reviews(args.reviews),
     )
+    comparison = None if baseline is None else compare(baseline, report)
+    verdict = None if gates is None else check_gates(report, gates, baseline=baseline)
     # Save first: printing can stop at a closed pipe.
     if args.out is not None:
         report.save(args.out)
+        names = list(_REPORTS)
+        if comparison is not None:
+            comparison.save(args.out)
+            names += _VERDICTS[:2]
+        if verdict is not None:
+            verdict.save(args.out)
+            names += _VERDICTS[2:]
+        _record(args.out, names)
     print(report.summary())
+    if comparison is not None:
+        print(f"\n{comparison.summary()}")
+    if verdict is not None:
+        print(f"\n{verdict.summary()}")
     if args.out is not None:
-        print(f"\nwrote report.json and report.md to {args.out}")
-    return 0
+        written = "report.json and report.md"
+        if comparison is not None:
+            written += ", comparison.json and comparison.md"
+        if verdict is not None:
+            written += ", gates.json and gates.md"
+        print(f"\nwrote {written} to {args.out}")
+    return _GATE_FAILED if verdict is not None and not verdict.passed else 0
+
+
+def _compare(args: argparse.Namespace) -> int:
+    from applied_ai.evaluation import check_gates, compare, load_gates, load_report
+
+    if args.out is not None:
+        _claim(args.out, _VERDICTS, args.baseline, args.candidate, args.gates)
+    gates = None if args.gates is None else load_gates(args.gates)
+    baseline, candidate = load_report(args.baseline), load_report(args.candidate)
+    comparison = compare(baseline, candidate)
+    verdict = None if gates is None else check_gates(candidate, gates, baseline=baseline)
+    if args.out is not None:
+        comparison.save(args.out)
+        names = list(_VERDICTS[:2])
+        if verdict is not None:
+            verdict.save(args.out)
+            names += _VERDICTS[2:]
+        _record(args.out, names)
+    print(comparison.summary())
+    if verdict is not None:
+        print(f"\n{verdict.summary()}")
+    if args.out is not None:
+        print(f"\nwrote the comparison to {args.out}")
+    return _GATE_FAILED if verdict is not None and not verdict.passed else 0
 
 
 def _schema(args: argparse.Namespace) -> int:
@@ -104,6 +240,8 @@ def _schema(args: argparse.Namespace) -> int:
         DatasetHeader,
         Result,
         ResultSetHeader,
+        Review,
+        ReviewHeader,
     )
 
     schemas = {
@@ -116,6 +254,10 @@ def _schema(args: argparse.Namespace) -> int:
             "record": Result.model_json_schema(),
         },
         "corpus": Corpus.model_json_schema(),
+        "reviews": {
+            "header": ReviewHeader.model_json_schema(),
+            "record": Review.model_json_schema(),
+        },
     }
     print(json.dumps(schemas if args.kind is None else schemas[args.kind], indent=2))
     return 0
@@ -150,8 +292,9 @@ def _parser() -> argparse.ArgumentParser:
         help="score saved results",
         description="Score saved results against a dataset, offline. Cases without a result "
         "count as errors.",
-        epilog="Exit codes: 0 evaluation completed (failed cases included), 2 invalid or "
-        "incompatible input. There are no release gates yet.",
+        epilog="Exit codes: 0 evaluation completed (failed cases included) and every gate "
+        "passed, 1 a gate failed, 2 invalid or incompatible input. Without --gates, failed "
+        "cases do not change the exit code.",
     )
     run.add_argument("cases", metavar="CASES", help="dataset JSONL file")
     run.add_argument("results", metavar="RESULTS", help="saved results JSONL file")
@@ -161,11 +304,34 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--out", metavar="DIR", help="write report.json and report.md here")
     run.add_argument(
+        "--case",
+        action="append",
+        metavar="ID",
+        help="score only this case and show its evidence (repeatable); never passes a gate",
+    )
+    run.add_argument("--reviews", metavar="FILE", help="human reviews JSONL file")
+    run.add_argument("--baseline", metavar="REPORT", help="a saved report.json to compare with")
+    run.add_argument("--gates", metavar="FILE", help="release gates TOML file")
+    run.add_argument(
         "--allow-version-mismatch",
         action="store_true",
         help="rescore results from another dataset version whose inputs are identical",
     )
     run.set_defaults(run=_evaluate)
+
+    diff = actions.add_parser(
+        "compare",
+        help="compare two saved reports",
+        description="Compare two report.json files case by case. Both are checked for "
+        "internal consistency before use.",
+        epilog="Exit codes: 0 compared and every gate passed (regressions do not fail without "
+        "a gate), 1 a gate failed, 2 invalid or incompatible reports.",
+    )
+    diff.add_argument("baseline", metavar="BASELINE_REPORT")
+    diff.add_argument("candidate", metavar="CANDIDATE_REPORT")
+    diff.add_argument("--gates", metavar="FILE", help="release gates TOML file")
+    diff.add_argument("--out", metavar="DIR", help="write comparison.json and comparison.md here")
+    diff.set_defaults(run=_compare)
 
     schema = actions.add_parser(
         "schema",

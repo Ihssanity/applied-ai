@@ -1,0 +1,3 @@
+{"kind": "reviews", "schema_version": 1}
+{"case_id": "loan-period", "subject_sha256": "sha256:3a6e9b62d7f7a537557013a037bef284fd70bb8cbed7e77ab7dc169fd3d3afe9", "correctness": "pass", "grounding": "pass", "reviewer": "example-reviewer", "note": "Synthetic example judgment."}
+{"case_id": "opening-hours-ar", "subject_sha256": "sha256:c48178c4b5bee099a5939888d899d61383da79bc1cbe0a77028ac1c236250404", "correctness": "pass", "grounding": "pass", "reviewer": "example-reviewer", "note": "Synthetic example judgment."}

@@ -18,6 +18,8 @@ from applied_ai.evaluation.schema import (
     Result,
     ResultSet,
     ResultSetHeader,
+    Review,
+    ReviewHeader,
     _schema_error,
     _snapshot,
 )
@@ -154,6 +156,13 @@ def load_results(path: StrPath) -> ResultSet:
         )
     except ValidationError as error:  # rules that span the header and the records
         raise _schema_error(name, error) from None
+
+
+def load_reviews(path: StrPath) -> tuple[Review, ...]:
+    """Human judgments, at most one record per case."""
+    name = os.fspath(path)
+    _, reviews = _load_jsonl(name, "reviews", ReviewHeader, Review, "case_id")
+    return tuple(reviews)
 
 
 def save_results(results: ResultSet, path: StrPath) -> None:

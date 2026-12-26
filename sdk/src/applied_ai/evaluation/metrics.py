@@ -9,7 +9,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 
 from applied_ai.evaluation.schema import (
     Case,
@@ -20,6 +20,9 @@ from applied_ai.evaluation.schema import (
     _require_utf8,
 )
 
+# Judged by a person. They share the namespace of metrics in comparisons and gates.
+REVIEW_KINDS: tuple[Literal["correctness", "grounding"], ...] = ("correctness", "grounding")
+
 
 class State(StrEnum):
     PASS = "pass"
@@ -28,6 +31,13 @@ class State(StrEnum):
     ERROR = "error"
     NEEDS_REVIEW = "needs_review"
     NOT_APPLICABLE = "not_applicable"
+
+
+def _finite(value: object) -> bool:
+    try:
+        return type(value) in (int, float) and math.isfinite(value)  # type: ignore[arg-type]
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 @dataclass(frozen=True)
@@ -44,9 +54,7 @@ class Outcome:
         if not isinstance(self.detail, str):
             raise TypeError("detail must be a string")
         _require_utf8(self.detail)
-        if self.score is not None and (
-            type(self.score) not in (int, float) or not math.isfinite(self.score)
-        ):
+        if self.score is not None and not _finite(self.score):
             raise ValueError("score must be a finite number")
 
     @classmethod
@@ -73,7 +81,11 @@ class Outcome:
 
 
 class Metric(Protocol):
-    """A custom metric. It receives copies, and only for cases with a successful result."""
+    """A custom metric. It receives copies, and only for cases with a successful result.
+
+    It may also set ``direction`` to ``higher_is_better`` or ``lower_is_better``, so that
+    ``compare`` can say whether a change in its score is an improvement.
+    """
 
     name: str
     version: str

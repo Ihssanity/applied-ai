@@ -6,12 +6,13 @@ Requires Python 3.12 or later.
 
 - Versioned contracts and strict loading for evaluation datasets, saved results and corpus inventories.
 - Offline scoring of saved results, with JSON and Markdown reports: `applied-ai eval run`.
+- Failure diagnostics, baseline comparison (`applied-ai eval compare`), release gates and
+  human-review import.
 - Capturing results from your own Python function.
 - `applied-ai eval check` and `applied-ai eval schema`.
 - `FakeProvider`, an offline stand-in for a model.
 
-Not implemented yet: comparing two runs, failure diagnostics, release gates, human-review
-import, the runtime, live providers and deployment.
+Not implemented yet: the runtime, live providers and deployment.
 
 ## Install and try it
 
@@ -118,8 +119,9 @@ for failure in report.failures():
 report.save("reports/first")  # report.json and report.md
 ```
 
-Scoring needs no network, provider or server. Exit code 0 means the evaluation ran, even if
-cases failed; there are no release gates yet. 2 means the input was invalid or incompatible.
+Scoring needs no network, provider or server. Without gates, exit code 0 means the
+evaluation ran, even if cases failed. 1 means a [release gate](#release-gates) failed, and 2
+that the input was invalid or incompatible.
 
 | Metric | Passes when | Not applicable when |
 |---|---|---|
@@ -191,16 +193,180 @@ expected answer.
 | System name and version, fingerprints, subset | yes | yes | name, version, fingerprints of the dataset |
 | Corpus IDs and differences | no | yes | differences and the ID count |
 | Outcome details (may quote IDs, check phrases, or whatever a custom metric writes) | no | yes | yes |
+| Diagnostics (IDs, ranks, answers cut at 200 characters) | no | yes | yes |
+| `review_subject` hash; reviewer names (never review notes) | no | yes | hash only |
 
 `report.json` also holds a SHA-256 of the whole result set, settings included, so a changed
 setting changes the report without the value appearing in it. **Do not put secrets in
 `settings`:** saved results keep them. Treat every file as you would the data.
 
-`report.json` declares `report_version` 2. Each metric has its own version, recorded under
-`metric_versions`: `answer_checks` is at version 2 (whole-phrase matching).
+`report.json` declares `report_version` 4. Each metric has its own version, recorded under
+`metric_versions`: `answer_checks` is at version 2 (whole-phrase matching). Version 4 added
+`content_sha256`, a checksum of everything else in the file. Reports of earlier versions are not
+read: score the saved results again. The input file formats are unchanged.
+
+### What `--out` replaces
+
+`--out` records a hash of each file it writes in `.applied-ai-outputs.json` in that directory.
+A later run replaces or removes one of those files only if it still has that hash. If a file
+with one of the output names was not written by the command, was edited, or is a link, the run
+exits 2 and touches nothing: use a fresh directory. Other files are ignored. This includes
+outputs of earlier releases and files saved from Python (`report.save` still overwrites).
+
+Every output, from the command or from `save()`, is written to a temporary file beside it and
+then moved into place. A hard link or other second name for an old output keeps the old bytes,
+and a symbolic link at an output name is replaced, never written through.
 
 A `Report` cannot be modified after scoring: its dictionaries raise `TypeError` and its lists
 are tuples. `report.to_dict()` returns an ordinary, detached copy.
+
+## Diagnosing failures
+
+Every report lists likely causes, one diagnostic per problem, so one case can have several.
+Each has a code, the observed facts, expected evidence with the rank it was returned at, an
+explanation, a next experiment and how to rerun the case. `supported` means the data rules out
+the neighbouring causes, `undetermined` that it does not. Neither is a probability or a proof.
+
+| Code | When |
+|---|---|
+| `coverage_gap` | An expected ID is not in the `--corpus` inventory and was never returned. Never claimed without an inventory |
+| `retrieval_miss` | An expected ID was returned below `k`, or is in the inventory and never returned |
+| `retrieval_or_coverage` | Never returned, and there is no inventory (undetermined) |
+| `generation_or_citation` | All expected evidence was in the top `k` and an answer, citation, review or over-abstention check failed; or something cited was never retrieved |
+| `answer_failure` | Such a check failed and no expected evidence is labelled (undetermined) |
+| `abstention_failure` | Should have abstained, and answered |
+| `escalation_mismatch` | `escalated` differs from the label |
+| `insufficient_data` | A labelled check could not run because the result lacks a field (undetermined) |
+| `system_error` | No result, or an error. No other rule runs |
+
+A wrong answer is not blamed on generation when expected evidence was missed. Custom metrics
+get no diagnosis; their failures are still listed.
+
+An ID that was returned appears in your recorded results, and no more than that. If the
+inventory does not list it, the report says so and gives its rank: the inventory may be
+incomplete or use another ID.
+
+To investigate one case, regenerate it and score only it. This also prints its evidence:
+
+```console
+applied-ai eval run cases.jsonl run.jsonl --case descale
+```
+
+A report made with `--case` (`case_ids=` in Python) is marked partial and never passes a gate.
+
+## Comparing two runs
+
+```console
+applied-ai eval compare reports/baseline/report.json reports/candidate/report.json --out reports/diff
+```
+
+`eval run ... --baseline reports/baseline/report.json` does the same while scoring. In Python,
+`compare(baseline_report, candidate_report)`, with `load_report(path)` for saved ones.
+
+- Each case and metric, and each human judgment, is `regressed` (a pass that is gone,
+  including to `not_applicable` or `needs_review`: the candidate stopped citing, stopped
+  answering or lost its review), `improved` (fail, unknown or error to pass), `changed_state`
+  (any other change) or `unchanged`.
+- One lost pass is not a regression. `citations_retrieved` going to `not_applicable` is
+  `changed_state` when the labels say `behavior: abstain` and `citations: []`, and the candidate
+  recorded `abstained: true` and `citations: []`: there is nothing left to cite, and that is the
+  repair. Omitted labels or fields, errors, unknown outcomes and lost human judgments do not
+  qualify.
+- A partial baseline or candidate is noted.
+- Score changes are separate from those transitions: a case that still fails but lost more
+  evidence is listed as worse.
+- `better` and `worse` follow the metric's direction. With `unspecified`, a change is only
+  `different`. A custom metric may set `direction = "higher_is_better"` or
+  `"lower_is_better"`.
+- A change of mean is `not comparable` when different cases applied or were scored.
+- Reports must share the dataset ID and version, input and label fingerprints, evaluator and
+  metric versions, `k`, evidence granularity and selected cases. Otherwise they are refused
+  with the reasons. A different corpus inventory is allowed and noted.
+- With `--out`, `comparison.json` (`comparison_version` 3) records the shared `k` and, for each
+  side, `results_sha256` and `report_sha256`, the evaluated report's `content_sha256`. The same
+  results compared at another `k` therefore give a different file.
+
+`load_report` recomputes built-in outcomes, totals and diagnostics from the per-case data,
+checks `content_sha256`, and refuses a report that disagrees with either (exit 2). This catches
+accidental edits, for example to an answer that a person has already approved. It does not say
+who wrote the file: anyone can recompute the checksum, and custom metric outcomes and human
+judgments cannot be recomputed. For a release, score the saved results from a source you trust
+in the same job that applies the gates.
+
+## Release gates
+
+Agree the thresholds before looking at candidate results. A gate file is TOML:
+
+```toml
+[[gate]]
+metric = "abstention"
+split = "heldout"
+expected_behavior = "abstain"
+max_failures = 0
+
+[[gate]]
+metric = "evidence_recall"
+min_pass_rate = 0.8
+
+[[gate]]
+max_regressions = 0
+```
+
+```console
+applied-ai eval run cases.jsonl run.jsonl --gates gates.toml --baseline reports/baseline/report.json --out reports/release
+```
+
+On the two-case sample above this exits 1: it has no held-out case, so the first gate has
+nothing to check. In Python: `check_gates(report, load_gates("gates.toml"), baseline=baseline_report)`.
+
+- Filters: `split`, `scenario`, `expected_behavior`. `metric` is any metric, `correctness` or
+  `grounding`. Each gate needs `min_pass_rate`, `max_failures` or `max_regressions`; the first
+  two need a `metric`, because pooling metrics would be a composite score.
+- A gate without a `metric` covers every metric, plus human judgments recorded in either run.
+- A gate **fails**, whatever its threshold, if the results or a supplied baseline are
+  unverified, it matches no applicable case, a gated result is missing, a gated check is `error`,
+  `unknown` or `needs_review`, a review of a gated case is stale, or it counts regressions and
+  there is no baseline.
+- A gate with `max_regressions` also needs a usable baseline: within its cases and metrics, no
+  missing result, `error`, `unknown`, `needs_review` or stale review. A baseline `fail` is a
+  known outcome and is fine. Human judgments count only if the gate names one, or one was
+  recorded. Reasons name the side, case and check. `eval compare` without gates still accepts
+  such a baseline.
+- Partial runs, unknown keys or metrics, an empty file and incompatible baselines are refused
+  with exit code 2. There is no override.
+- A gate sees only the metric and cases it selects. A crash on a case that its metric does not
+  apply to, or outside its filters, does not fail it. Keep one `max_regressions = 0` gate with
+  no `metric` or filters to cover everything.
+- With `--out`, `gates.json` (`gates_version` 2) records the verdict, the reasons, hashes of
+  the rules and the results, and for each report evaluated its `content_sha256` and `k`.
+  `--out` first removes `gates.*` and `comparison.*` that an earlier run wrote, and writes them
+  only when they could be produced. CI should rely on the exit code.
+
+## Human reviews
+
+Correctness and grounding need a person. Each report shows a `review_subject` hash for every
+result that can be judged. One record per case, after a header:
+
+```json
+{"kind": "reviews", "schema_version": 1}
+{"case_id": "descale", "subject_sha256": "sha256:...", "correctness": "pass", "grounding": "pass", "reviewer": "am", "note": ""}
+```
+
+```console
+applied-ai eval run cases.jsonl run.jsonl --reviews reviews.jsonl
+```
+
+The hash covers the query, metadata, labels, evidence granularity (the dataset's declaration,
+otherwise the results'), answer, abstention and escalation flags, citations, and retrieved IDs,
+ranks and text. Scores, latency and run IDs are not covered. If any of them changes, the review is **stale**:
+it is listed, not applied, and fails every gate over that case. Duplicate records, unknown
+cases and judgments of a case with no answer are refused. Judgments are reported apart from
+the deterministic metrics. A reviewer reads the retrieved text in your results file; reports
+never copy it.
+
+When a dataset declares no granularity and the results do, a review made with an earlier release
+is now stale. Score the original saved results again, check the judgment still holds, and use
+the new `review_subject`. Other reviews are unaffected.
 
 ### Label corrections and dataset versions
 

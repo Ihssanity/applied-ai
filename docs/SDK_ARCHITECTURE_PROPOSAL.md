@@ -212,7 +212,7 @@ Rules, enforced by a test: `evaluation` imports only the standard library, Pydan
 
 **Public:** names in `__all__` of `applied_ai`, `applied_ai.evaluation`, `applied_ai.providers`, `applied_ai.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
 
-Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3).
+Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3). Implemented in M2: `compare`, `check_gates`, `load_gates`, `load_reviews`, `load_report` (§7.2, §8.4, §8.5).
 
 ### 7.1 Evaluate saved results
 
@@ -417,7 +417,7 @@ Optional per record: `retrieved[].text`, `usage.cost_usd`, `error`, `run_id`, `m
 
 **Corpus inventory:** `{"kind": "corpus", "schema_version": 1, "corpus_version": "2026-12-01", "ids": ["leave@2024", "leave@2026"]}`
 
-**Reviews** (M2): `case_id`, `result_sha256`, `correctness`, `grounding` (`pass`/`fail`), `reviewer`, `note`. The hash covers the answer, citations, and retrieved IDs and text, so a judgment goes stale when the answer or its evidence changes.
+**Reviews** (implemented, M2): a `reviews` header, then one record per case: `case_id`, `subject_sha256`, `correctness` and `grounding` (`pass`/`fail`, at least one), `reviewer`, `note`. The hash is the `review_subject` a report shows. It covers the query, metadata, labels, evidence granularity (the dataset's, otherwise the results'), answer, abstention and escalation flags, citations, and retrieved IDs, ranks and text, so a judgment goes stale when any of them changes. (Named `subject_sha256` rather than the earlier `result_sha256` because it covers more than the result.)
 
 #### Labels: missing is not empty
 
@@ -488,20 +488,20 @@ Reports show counts of every state per metric and per scenario. **Applicable** m
 
 ### 8.4 Diagnostics
 
-Rules apply per case, and per missing evidence ID, so several can fire. A missing result or a system error yields only `system_error`. The retrieval and generation rules run only when `retrieved` is recorded.
+Implemented in M2. Rules apply per case, and per missing evidence ID, so several can fire. A missing result or a system error yields only `system_error`. A returned ID is evidence that it was recorded as retrieved; if the inventory omits it, the discrepancy and rank are disclosed and nothing is claimed about indexing.
 
 | Condition | Code | Hypothesis and next step |
 |---|---|---|
-| Expected ID not in the supplied inventory | `coverage_gap` | Not indexed, or the label has a typo. Check the ingestion log. |
-| Expected ID in the inventory, not in `Rk` | `retrieval_miss` | Retrieval or filtering. Shows returned IDs and ranks, and notes if it appeared below k. |
+| Expected ID not in the supplied inventory and never returned | `coverage_gap` | Not indexed, or the label has a typo. Check the ingestion log. |
+| Expected ID returned below k, or in the inventory and never returned | `retrieval_miss` | Retrieval or filtering. Shows returned IDs and ranks, and notes if it appeared below k. |
 | Expected ID not in `Rk`, **no inventory** | `retrieval_or_coverage` (undetermined) | Supply the inventory to separate the two. |
-| `E` non-empty, `E ⊆ Rk`, and citation metrics, answer checks or review fail, or over-abstained | `generation_or_citation` | Check context assembly and answer constraints. |
+| `E` non-empty, `E ⊆ Rk`, and citation metrics, answer checks or review fail, or over-abstained; or anything cited was never retrieved | `generation_or_citation` | Check context assembly and answer constraints. |
 | `E` null or empty, and citations, answer checks or review fail (not an abstention case) | `answer_failure` (undetermined) | Retrieval was not assessed. Label the expected evidence to separate the causes. |
 | Should abstain, `abstained = false` | `abstention_failure` | Guessing. Shows the answer; test the review path. |
 | `escalated` differs from `escalate` | `escalation_mismatch` | Check the hand-off condition. |
-| Labelled behaviour but `abstained = null`, or evidence expected but `retrieved` is null | `insufficient_data` | Record the missing field. |
+| A label-driven check is `unknown` | `insufficient_data` | Record the missing field. |
 
-Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed facts, hypothesis, next experiment, and how to rerun the case. Rerunning takes two steps, because scoring saved results cannot show the effect of a change: regenerate that case (`capture(dataset, my_rag, system=..., case_ids=["q-001"])`, or the producer's own tooling), then `applied-ai eval run … --case q-001`. Wording is always "likely", never a proven cause.
+`abstention_failure` replaces `generation_or_citation` and `answer_failure` for the same case. Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed facts, expected evidence with ranks, hypothesis, next experiment, and how to rerun the case. Rerunning takes two steps, because scoring saved results cannot show the effect of a change: regenerate that case (`capture(dataset, my_rag, system=..., case_ids=["q-001"])`, or the producer's own tooling), then `applied-ai eval run … --case q-001`. Wording is always "likely", never a proven cause.
 
 **Coverage of the four seeded faults [plan] §5.2:**
 
@@ -514,9 +514,9 @@ Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed 
 
 ### 8.5 Comparison and gates
 
-`compare` joins by case ID and requires the same dataset ID, version and content hash, evaluator version, metric versions and k. Otherwise it refuses with the reason. A different corpus inventory is allowed (it may be the change under test) and is noted. Output: per case and metric `regressed` (`pass` to `fail`, `unknown` or `error`), `improved` (any of those three to `pass`), `unchanged`, or `changed_state` (any other change, including to or from `needs_review`), with per-scenario counts. A candidate that crashes on a previously passing case is therefore a regression.
+Implemented in M2. `compare` joins by case ID and requires the same dataset ID, version, input and label fingerprints, evaluator version, metric versions, k, evidence granularity, metric directions and selected cases. Otherwise it refuses with the reason. A different corpus inventory is allowed (it may be the change under test) and is noted. Output: per case and metric `regressed` (`pass` to anything else, including `not_applicable`: the candidate stopped citing or answering), `improved` (any of those three to `pass`), `unchanged`, or `changed_state` (any other change, including to or from `needs_review`), with per-scenario counts. A candidate that crashes on a previously passing case is therefore a regression. The one exception: `citations_retrieved` going to `not_applicable` is `changed_state` when the labels require abstention with `citations: []` and the candidate recorded both. Score changes are reported apart from transitions, and a change of mean is judged only when the same cases applied and were scored. Loading a saved report recomputes built-in outcomes, the label fingerprint, totals and diagnostics and refuses a mismatch; custom metric outcomes and human judgments cannot be recomputed, and reports are not signed. A checksum over the exported report (`report_version` 4) catches accidental edits and authenticates nobody. A gate that counts regressions needs a usable baseline: no missing, `error`, `unknown`, `needs_review` or stale outcome in its scope. An unverified baseline fails every gate.
 
-Gates are a small TOML file, agreed **before** looking at candidate results [plan]. Specified now, implemented in M2. Numbers are placeholders:
+Gates are a small TOML file, agreed **before** looking at candidate results [plan]. Implemented in M2. Numbers are placeholders. `min_pass_rate` and `max_failures` need a `metric`. A gate without one covers every metric, plus human judgments recorded in either run:
 
 ```toml
 [[gate]]
@@ -542,7 +542,7 @@ Gates fail closed:
 | Results `unverified` | gate fails |
 | A gate needs a baseline and none is given | gate fails |
 | A gate matches zero applicable cases | gate fails |
-| Partial evaluation (`--case` or any subset) | gates refused: never a release result |
+| Partial evaluation (`--case` or any subset) | gates refused, exit 2: never a release result |
 | Any missing result, system error or metric error among the gated cases | gate fails, whatever the threshold |
 | Any `unknown` or `needs_review` among the gated cases, including a stale review | gate fails |
 
@@ -550,7 +550,7 @@ There is no override flag.
 
 ### 8.6 Reproducibility and CI
 
-`report.json` records the report version, dataset ID, version, input and label fingerprints, a results hash, the corpus IDs when supplied, evaluator and metric versions and k (report version 2; the gate file hash arrives with M2). The producer's `settings` are **not** exported, because they may hold secrets: the results hash covers them, and the saved results file keeps them. A report is immutable, and `to_dict()` returns a detached copy. Cases are ordered by ID and there is no timestamp, so the same inputs give identical bytes. A version-only difference can be rescored by explicit request when dataset ID and input fingerprint match; the report records both versions.
+`report.json` records the report version, dataset ID, version, input and label fingerprints, a results hash, the corpus IDs when supplied, evaluator and metric versions and k, plus the selection, applied reviews and diagnostics (report version 3). `comparison.json` and `gates.json` are separate files. Both record `k` and the checksum of each evaluated report (`report_sha256`); `gates.json` also holds hashes of the gate rules and the results. The producer's `settings` are **not** exported, because they may hold secrets: the results hash covers them, and the saved results file keeps them. A report is immutable, and `to_dict()` returns a detached copy. Cases are ordered by ID and there is no timestamp, so the same inputs give identical bytes. A version-only difference can be rescored by explicit request when dataset ID and input fingerprint match; the report records both versions.
 
 Scoring is reproducible. **Generating** results with a live model is not, so CI scores saved results.
 
@@ -613,8 +613,8 @@ To verify at M4, from official pages: that the free plan needs no payment method
 | `applied-ai run MODULE:APP [--port N \| --input FILE]` | Local server or single call |
 | `applied-ai eval check CASES [RESULTS] [--corpus F]` | Validate files (implemented) |
 | `applied-ai eval run CASES RESULTS [--corpus F] [--reviews F] [--k 5] [--gates F] [--baseline F] [--case ID] [--out DIR]` | Score |
-| `applied-ai eval compare BASELINE_REPORT CANDIDATE_REPORT [--gates F]` | Compare saved reports |
-| `applied-ai eval schema [dataset\|results\|corpus]` | Print JSON Schema (implemented) |
+| `applied-ai eval compare BASELINE_REPORT CANDIDATE_REPORT [--gates F] [--out DIR]` | Compare saved reports |
+| `applied-ai eval schema [dataset\|results\|corpus\|reviews]` | Print JSON Schema (implemented) |
 | `applied-ai deploy up\|rollback\|down` | Deploy, revert, clean up |
 
 `MODULE:APP` imports and executes user code, which is expected for local tools.
@@ -779,15 +779,15 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | A non-procurement app is evaluated with no runtime or network |
 | Excludes | Diagnostics, comparison, gates, model judge |
 
-### M2 — Diagnostics, comparison, gates (week 4)
+### M2 — Diagnostics, comparison, gates (week 4) — implemented, awaiting review
 
 | | |
 |---|---|
 | Objective | Explain failures and block regressions |
 | Scope | Diagnostic rules, `eval compare`, gate file, `--case`, review import |
 | Depends on | M1; thresholds (O6) for the reference example only |
-| Files | `evaluation/{diagnostics,compare,gates}.py` |
-| Public APIs | `compare`, `Comparison`, `Diagnostic` |
+| Files | `evaluation/{diagnostics,compare,gates,saved}.py` |
+| Public APIs | `compare`, `Comparison`, `Change`, `Diagnostic`, `EvidenceRank`, `Gate`, `GateOutcome`, `GateResult`, `load_gates`, `check_gates`, `Review`, `load_reviews`, `load_report` |
 | Tests | Four seeded faults; undetermined paths; mismatched-run refusal; stale review; empty gate |
 | Acceptance | **All four faults surface with evidence**; exit codes correct; teammate traces each finding to an input [plan] week 4 |
 | Excludes | Significance statistics, HTML |

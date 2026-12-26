@@ -150,7 +150,7 @@ def test_incomplete_scoring_is_visible() -> None:
 def test_metric_types_and_directions_are_explicit() -> None:
     report = evaluate(DATASET, RESULTS, k=1)
     exported = report.to_dict()
-    assert exported["report_version"] == 2
+    assert exported["report_version"] == 4
     metrics = exported["metrics"]
     assert (metrics["evidence_recall"]["score_type"], metrics["evidence_recall"]["direction"]) == (
         "mean_score",
