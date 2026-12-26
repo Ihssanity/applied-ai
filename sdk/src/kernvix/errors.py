@@ -1,6 +1,17 @@
 """Exceptions raised by the SDK."""
 
-__all__ = ["AppliedAIError", "ConfigError", "HandlerTimeout", "IncompatibleError", "SchemaError"]
+from __future__ import annotations
+
+__all__ = [
+    "ConfigError",
+    "DeploymentError",
+    "HandlerTimeout",
+    "IncompatibleError",
+    "KernvixError",
+    "ProviderError",
+    "ProviderTimeout",
+    "SchemaError",
+]
 
 
 def _printable(text: str) -> str:
@@ -8,26 +19,45 @@ def _printable(text: str) -> str:
     return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
 
 
-class AppliedAIError(Exception):
+class KernvixError(Exception):
     """Base class for every SDK error."""
 
 
-class ConfigError(AppliedAIError, ValueError):
+class ConfigError(KernvixError, ValueError):
     """An SDK function was called with something it cannot use.
 
     It stops the call; a failure inside your application is recorded per case instead.
     """
 
 
-class HandlerTimeout(AppliedAIError, TimeoutError):
+class HandlerTimeout(KernvixError, TimeoutError):
     """A handler overran the HTTP timeout. In-process calls are never timed out."""
 
 
-class IncompatibleError(AppliedAIError):
+class ProviderError(KernvixError):
+    """A model provider call failed. The message never carries what was sent or received."""
+
+    def __init__(
+        self, message: str, *, status: int | None = None, retry_after_s: float | None = None
+    ) -> None:
+        self.status = status
+        self.retry_after_s = retry_after_s
+        super().__init__(message)
+
+
+class ProviderTimeout(ProviderError, TimeoutError):
+    """A model provider did not answer in time."""
+
+
+class DeploymentError(KernvixError):
+    """A deployment was refused or could not be followed."""
+
+
+class IncompatibleError(KernvixError):
     """Saved results do not belong to the dataset they are being scored against."""
 
 
-class SchemaError(AppliedAIError):
+class SchemaError(KernvixError):
     """An input file cannot be read or does not match its contract.
 
     The message names the location (including the field name) and the reason, never a

@@ -1,9 +1,11 @@
+from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from applied_ai.evaluation import (
+from kernvix.evaluation import (
     Case,
     Dataset,
     DatasetRef,

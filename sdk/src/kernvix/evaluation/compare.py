@@ -4,13 +4,15 @@ A pass/fail transition and a change of score are reported separately. A change o
 judged when the same cases were applicable and scored in both reports.
 """
 
+from __future__ import annotations
+
 import os
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from applied_ai.errors import IncompatibleError, _printable
-from applied_ai.evaluation.metrics import REVIEW_KINDS, State
-from applied_ai.evaluation.report import (
+from kernvix.errors import IncompatibleError, _printable
+from kernvix.evaluation.metrics import REVIEW_KINDS, State
+from kernvix.evaluation.report import (
     CaseReport,
     Report,
     Tally,

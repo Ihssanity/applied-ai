@@ -5,13 +5,15 @@ Missing labels give ``not_applicable``; a missing observation gives ``unknown``;
 or failed result gives ``error``.
 """
 
+from __future__ import annotations
+
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Protocol
 
-from applied_ai.evaluation.schema import (
+from kernvix.evaluation.schema import (
     Case,
     Expected,
     Result,
@@ -58,25 +60,25 @@ class Outcome:
             raise ValueError("score must be a finite number")
 
     @classmethod
-    def from_bool(cls, passed: bool, detail: str = "", score: float | None = None) -> "Outcome":
+    def from_bool(cls, passed: bool, detail: str = "", score: float | None = None) -> Outcome:
         if type(passed) is not bool:  # "false" is truthy
             raise TypeError("passed must be True or False")
         return cls(State.PASS if passed else State.FAIL, detail, score)
 
     @classmethod
-    def unknown(cls, detail: str) -> "Outcome":
+    def unknown(cls, detail: str) -> Outcome:
         return cls(State.UNKNOWN, detail)
 
     @classmethod
-    def error(cls, detail: str) -> "Outcome":
+    def error(cls, detail: str) -> Outcome:
         return cls(State.ERROR, detail)
 
     @classmethod
-    def needs_review(cls, detail: str = "") -> "Outcome":
+    def needs_review(cls, detail: str = "") -> Outcome:
         return cls(State.NEEDS_REVIEW, detail)
 
     @classmethod
-    def not_applicable(cls, detail: str = "", score: float | None = None) -> "Outcome":
+    def not_applicable(cls, detail: str = "", score: float | None = None) -> Outcome:
         return cls(State.NOT_APPLICABLE, detail, score)
 
 

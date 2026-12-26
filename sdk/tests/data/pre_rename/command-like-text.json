@@ -1,0 +1,451 @@
+{
+  "report_version": 4,
+  "evaluator_version": "0.0.0",
+  "k": 5,
+  "metric_versions": {
+    "evidence_recall": "1",
+    "citation_coverage": "1",
+    "unexpected_citations": "1",
+    "citation_precision": "1",
+    "citations_retrieved": "1",
+    "abstention": "1",
+    "escalation": "1",
+    "answer_checks": "2"
+  },
+  "dataset": {
+    "id": "applied-ai eval run",
+    "version": "1",
+    "evidence_granularity": null,
+    "input_fingerprint": "sha256:f387fb364bf30af1f76b631a831a6db32ab9f9fc785ce1d91eef5c5d3f893135",
+    "label_fingerprint": "sha256:df420df3c854ae18b6eef44c98a6c1a370e530fc51178c33ccf57c99612c3888"
+  },
+  "results": {
+    "system": {
+      "name": "applied-ai eval run",
+      "version": "1"
+    },
+    "dataset": null,
+    "evidence_granularity": null,
+    "subset": null,
+    "sha256": "sha256:d6f19940c660ed4ad06974b66954e94c61181a7f443da91769c0267faa620585"
+  },
+  "compatibility": {
+    "status": "unverified",
+    "problems": [
+      "results carry no dataset fingerprint"
+    ],
+    "granularity_checked": false,
+    "missing_case_ids": [],
+    "rescored": false,
+    "source_version": null
+  },
+  "corpus": null,
+  "metrics": {
+    "evidence_recall": {
+      "pass": 0,
+      "fail": 1,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 0,
+      "applicable": 1,
+      "pass_rate": 0.0,
+      "mean_score": 0.0,
+      "scored": 1,
+      "unscored": 0,
+      "scoring_coverage": 1.0,
+      "score_type": "mean_score",
+      "direction": "higher_is_better"
+    },
+    "citation_coverage": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": 0,
+      "scoring_coverage": null,
+      "score_type": "mean_score",
+      "direction": "higher_is_better"
+    },
+    "unexpected_citations": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": 0,
+      "scoring_coverage": null,
+      "score_type": "mean_count",
+      "direction": "lower_is_better"
+    },
+    "citation_precision": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": 0,
+      "scoring_coverage": null,
+      "score_type": "mean_score",
+      "direction": "higher_is_better"
+    },
+    "citations_retrieved": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 1,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 0,
+      "applicable": 1,
+      "pass_rate": 0.0,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": 1,
+      "scoring_coverage": 0.0,
+      "score_type": "mean_score",
+      "direction": "higher_is_better"
+    },
+    "abstention": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": null,
+      "scoring_coverage": null,
+      "score_type": null,
+      "direction": null
+    },
+    "escalation": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": null,
+      "scoring_coverage": null,
+      "score_type": null,
+      "direction": null
+    },
+    "answer_checks": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 0,
+      "not_applicable": 1,
+      "applicable": 0,
+      "pass_rate": null,
+      "mean_score": null,
+      "scored": 0,
+      "unscored": null,
+      "scoring_coverage": null,
+      "score_type": null,
+      "direction": null
+    }
+  },
+  "scenarios": {
+    "routine": {
+      "evidence_recall": {
+        "pass": 0,
+        "fail": 1,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 0,
+        "applicable": 1,
+        "pass_rate": 0.0,
+        "mean_score": 0.0,
+        "scored": 1,
+        "unscored": 0,
+        "scoring_coverage": 1.0,
+        "score_type": "mean_score",
+        "direction": "higher_is_better"
+      },
+      "citation_coverage": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": 0,
+        "scoring_coverage": null,
+        "score_type": "mean_score",
+        "direction": "higher_is_better"
+      },
+      "unexpected_citations": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": 0,
+        "scoring_coverage": null,
+        "score_type": "mean_count",
+        "direction": "lower_is_better"
+      },
+      "citation_precision": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": 0,
+        "scoring_coverage": null,
+        "score_type": "mean_score",
+        "direction": "higher_is_better"
+      },
+      "citations_retrieved": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 1,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 0,
+        "applicable": 1,
+        "pass_rate": 0.0,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": 1,
+        "scoring_coverage": 0.0,
+        "score_type": "mean_score",
+        "direction": "higher_is_better"
+      },
+      "abstention": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": null,
+        "scoring_coverage": null,
+        "score_type": null,
+        "direction": null
+      },
+      "escalation": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": null,
+        "scoring_coverage": null,
+        "score_type": null,
+        "direction": null
+      },
+      "answer_checks": {
+        "pass": 0,
+        "fail": 0,
+        "unknown": 0,
+        "error": 0,
+        "needs_review": 0,
+        "not_applicable": 1,
+        "applicable": 0,
+        "pass_rate": null,
+        "mean_score": null,
+        "scored": 0,
+        "unscored": null,
+        "scoring_coverage": null,
+        "score_type": null,
+        "direction": null
+      }
+    }
+  },
+  "abstention_failures": {
+    "guessed": [],
+    "over_abstained": []
+  },
+  "review": {
+    "correctness": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 1,
+      "not_applicable": 0
+    },
+    "grounding": {
+      "pass": 0,
+      "fail": 0,
+      "unknown": 0,
+      "error": 0,
+      "needs_review": 1,
+      "not_applicable": 0
+    }
+  },
+  "scoring": {
+    "evidence_recall": [
+      "mean_score",
+      "higher_is_better"
+    ],
+    "citation_coverage": [
+      "mean_score",
+      "higher_is_better"
+    ],
+    "unexpected_citations": [
+      "mean_count",
+      "lower_is_better"
+    ],
+    "citation_precision": [
+      "mean_score",
+      "higher_is_better"
+    ],
+    "citations_retrieved": [
+      "mean_score",
+      "higher_is_better"
+    ]
+  },
+  "selection": null,
+  "reviews": null,
+  "diagnostics": [
+    {
+      "code": "retrieval_or_coverage",
+      "case_id": "applied-ai eval run",
+      "certainty": "undetermined",
+      "facts": [
+        "expected evidence loans was never returned",
+        "returned: nothing"
+      ],
+      "evidence": [
+        {
+          "id": "loans",
+          "rank": null
+        }
+      ],
+      "explanation": "Either retrieval missed it or it is not in the corpus; no inventory was given.",
+      "next_experiment": "Pass --corpus with the indexed IDs to tell the two apart.",
+      "reproduce": [
+        "Run your application again for this case: capture(dataset, your_function, system=..., case_ids=['applied-ai eval run']), then save_results(results, 'rerun.jsonl')",
+        "applied-ai eval run CASES rerun.jsonl --k 5 --case 'applied-ai eval run'"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "applied-ai eval run",
+      "scenario": "routine",
+      "split": "dev",
+      "query": "How long?",
+      "expected": {
+        "behavior": null,
+        "escalate": null,
+        "evidence": [
+          "loans"
+        ],
+        "citations": null,
+        "citations_exhaustive": null,
+        "answer": null,
+        "answer_checks": null
+      },
+      "observed": {
+        "answer": "applied-ai eval run CASES rerun.jsonl",
+        "abstained": null,
+        "escalated": null,
+        "citations": null,
+        "latency_ms": null,
+        "usage": null,
+        "retrieved": [],
+        "error": null
+      },
+      "outcomes": {
+        "evidence_recall": {
+          "state": "fail",
+          "score": 0.0,
+          "detail": "not in top 5: loans"
+        },
+        "citation_coverage": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        },
+        "unexpected_citations": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        },
+        "citation_precision": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        },
+        "citations_retrieved": {
+          "state": "unknown",
+          "score": null,
+          "detail": "citations not recorded"
+        },
+        "abstention": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        },
+        "escalation": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        },
+        "answer_checks": {
+          "state": "not_applicable",
+          "score": null,
+          "detail": ""
+        }
+      },
+      "review": {
+        "correctness": "needs_review",
+        "grounding": "needs_review"
+      },
+      "review_subject": "sha256:fab28845b120ae8496e21a72a2855c39deb494f95222317948c56c447bea2280"
+    }
+  ],
+  "content_sha256": "sha256:ab925debeba3d7f08edffda0b246a0ee932cb684382be0b2323909d9f1127eb8"
+}

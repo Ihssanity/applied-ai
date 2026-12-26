@@ -5,14 +5,16 @@ experiment. ``supported`` means the observed data rules out the neighbouring cau
 ``undetermined`` means it does not. Neither is a probability, and neither proves a cause.
 """
 
+from __future__ import annotations
+
 import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from applied_ai.evaluation.metrics import BUILTIN_METRICS, State
+from kernvix.evaluation.metrics import BUILTIN_METRICS, State
 
 if TYPE_CHECKING:
-    from applied_ai.evaluation.report import CaseReport
+    from kernvix.evaluation.report import CaseReport
 
 SUPPORTED, UNDETERMINED = "supported", "undetermined"
 _CITATION_METRICS = (
@@ -53,7 +55,7 @@ class Diagnostic:
         }
 
 
-def _reproduce(case_id: str, k: int) -> tuple[str, ...]:
+def _reproduce(case_id: str, k: int, command: str) -> tuple[str, ...]:
     flag = (
         f"--case={shlex.quote(case_id)}"
         if case_id.startswith("-")
@@ -62,7 +64,7 @@ def _reproduce(case_id: str, k: int) -> tuple[str, ...]:
     return (
         f"Run your application again for this case: capture(dataset, your_function, "
         f"system=..., case_ids=[{case_id!r}]), then save_results(results, 'rerun.jsonl')",
-        f"applied-ai eval run CASES rerun.jsonl --k {k} {flag}",
+        f"{command} eval run CASES rerun.jsonl --k {k} {flag}",
     )
 
 
@@ -76,7 +78,9 @@ def _returned(retrieved: Any) -> str:
     return f"returned: {shown}{more}" if shown else "returned: nothing"
 
 
-def diagnose(case: "CaseReport", k: int, inventory: frozenset[str] | None) -> list[Diagnostic]:
+def diagnose(
+    case: CaseReport, k: int, inventory: frozenset[str] | None, command: str
+) -> list[Diagnostic]:
     """Every diagnostic for one case. ``inventory`` is the corpus IDs, when supplied."""
     found: list[Diagnostic] = []
 
@@ -97,7 +101,7 @@ def diagnose(case: "CaseReport", k: int, inventory: frozenset[str] | None) -> li
                 tuple(evidence or ()),
                 explanation,
                 next_experiment,
-                _reproduce(case.case_id, k),
+                _reproduce(case.case_id, k, command),
             )
         )
 

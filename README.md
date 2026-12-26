@@ -1,6 +1,6 @@
 # Applied AI course and Python SDK
 
-The course and SDK share a fictional procurement case. The course follows the work from client discovery through evaluation and deployment. The SDK starts with a Python package and a small offline example.
+The course and SDK share a fictional procurement case. The course follows the work from client discovery through evaluation and deployment. The SDK, Kernvix, is a Python package with offline examples.
 
 - [Course outline](course/README.md)
 - [SDK quickstart](sdk/README.md)

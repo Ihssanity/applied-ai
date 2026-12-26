@@ -1,14 +1,16 @@
 """Score saved results against a dataset. Offline: no provider, runtime or server."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re
 from collections.abc import Sequence
 
-from applied_ai import __version__
-from applied_ai.errors import IncompatibleError, SchemaError
-from applied_ai.evaluation.capturing import _selected
-from applied_ai.evaluation.metrics import (
+from kernvix import __version__
+from kernvix.errors import IncompatibleError, SchemaError
+from kernvix.evaluation.capturing import _selected
+from kernvix.evaluation.metrics import (
     BUILTIN_METRICS,
     BUILTIN_SCORES,
     REVIEW_KINDS,
@@ -17,8 +19,8 @@ from applied_ai.evaluation.metrics import (
     State,
     observed,
 )
-from applied_ai.evaluation.report import CaseReport, Report
-from applied_ai.evaluation.schema import (
+from kernvix.evaluation.report import CaseReport, Report
+from kernvix.evaluation.schema import (
     Case,
     Compatibility,
     Corpus,

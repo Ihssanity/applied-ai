@@ -1,10 +1,23 @@
 """Model provider contract and the offline fake."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-__all__ = ["FakeProvider", "ModelRequest", "ModelResponse", "Provider"]
+if TYPE_CHECKING:
+    from kernvix.providers.groq import GroqProvider
+
+__all__ = ["FakeProvider", "GroqProvider", "ModelRequest", "ModelResponse", "Provider"]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "GroqProvider":  # loaded on first use: the fake needs no network code
+        from kernvix.providers.groq import GroqProvider
+
+        return GroqProvider
+    raise AttributeError(f"module 'kernvix.providers' has no attribute {name!r}")
 
 
 @dataclass(frozen=True, kw_only=True)

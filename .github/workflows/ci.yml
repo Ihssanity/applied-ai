@@ -58,7 +58,7 @@ jobs:
       - run: '"$RUNNER_TEMP/wheel/bin/pytest"'
         working-directory: sdk
         env:
-          APPLIED_AI_REQUIRE_INSTALLED: '1'
+          KERNVIX_REQUIRE_INSTALLED: '1'
 
   lowest-dependencies:
     runs-on: ubuntu-latest
@@ -78,8 +78,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
-      - run: python .github/scripts/smoke_container.py applied-ai-procurement
+      - run: docker build -f examples/procurement/Dockerfile -t kernvix-procurement .
+      - run: python .github/scripts/smoke_container.py kernvix-procurement
+      - run: docker build -f examples/protected-qa/Dockerfile -t kernvix-protected .
+      - run: python .github/scripts/smoke_protected.py kernvix-protected
 
   docs:
     runs-on: ubuntu-latest

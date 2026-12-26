@@ -1,32 +1,41 @@
-# Python SDK
+# Kernvix
 
-Requires Python 3.12 or later.
+The Python SDK of this repository. Requires Python 3.12 or later.
 
 ## What works today
 
 - Versioned contracts and strict loading for evaluation datasets, saved results and corpus inventories.
-- Offline scoring of saved results, with JSON and Markdown reports: `applied-ai eval run`.
-- Failure diagnostics, baseline comparison (`applied-ai eval compare`), release gates and
+- Offline scoring of saved results, with JSON and Markdown reports: `kernvix eval run`.
+- Failure diagnostics, baseline comparison (`kernvix eval compare`), release gates and
   human-review import.
 - Capturing results from your own Python function.
-- `applied-ai eval check` and `applied-ai eval schema`.
+- `kernvix eval check` and `kernvix eval schema`.
 - `FakeProvider`, an offline stand-in for a model.
 - A small runtime: wrap one handler in `App` and call it in process, once from the command
-  line, over local HTTP or in a local container. `applied-ai run` and `applied-ai doctor`.
+  line, over local HTTP or in a local container. `kernvix run` and `kernvix doctor`.
+- Optional bearer-token protection for `POST /invoke`.
+- Tested against stand-ins only, not yet against the real services: `GroqProvider` and
+  `kernvix deploy up` for an existing free Render service.
 
-Not implemented yet: live providers, cloud deployment and authentication.
+No model has been called and nothing has been deployed by this project.
 
 ## Install and try it
 
-From the repository root:
+Kernvix is not published yet, so install it from this repository, preferably in a fresh virtual
+environment. From the repository root:
 
 ```console
 python -m pip install ./sdk
+kernvix --version
+kernvix --help
+kernvix doctor
 python examples/procurement/demo.py
-applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json --k 1 --out reports/demo
+kernvix eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json --k 1 --out reports/demo
 ```
 
-Installation downloads Pydantic. Running the commands needs no network, account or key.
+Installation downloads Pydantic. Running the commands needs no network, account or key. Serving
+over HTTP also needs the `serve` extra: `python -m pip install "./sdk[serve]"`. A wheel built
+with `uv build` installs the same way. `pip install kernvix` will work only after publication.
 
 ## Evaluation files (draft version 1)
 
@@ -49,7 +58,7 @@ Datasets and results are UTF-8 JSONL: one header line, then one record per line.
 ```
 
 ```console
-applied-ai eval check cases.jsonl run.jsonl
+kernvix eval check cases.jsonl run.jsonl
 ```
 
 | Record | Required | Optional |
@@ -58,7 +67,7 @@ applied-ai eval check cases.jsonl run.jsonl
 | `expected` | | `behavior` (`answer`, `abstain`), `escalate`, `evidence`, `citations`, `citations_exhaustive`, `answer`, `answer_checks` |
 | result | `case_id` | `answer`, `abstained`, `escalated`, `retrieved` (`id`, `rank`, `score`, `text`), `citations`, `latency_ms`, `usage`, `error`, `run_id`, `metadata` |
 
-`applied-ai eval schema` prints the full JSON Schema, and
+`kernvix eval schema` prints the full JSON Schema, and
 [`examples/standalone-eval`](../examples/standalone-eval/README.md) has a larger set. A corpus
 inventory (`--corpus`) is one JSON object:
 `{"kind": "corpus", "schema_version": 1, "ids": ["kettle-manual"]}`. `eval run` lists IDs
@@ -77,7 +86,7 @@ that are not in it; that is information, not a failure.
 - Text is not Unicode-normalised: save Arabic and accented IDs in one form (NFC is usual).
 
 ```python
-from applied_ai.evaluation import check_compatibility, load_dataset, load_results
+from kernvix.evaluation import check_compatibility, load_dataset, load_results
 
 dataset = load_dataset("cases.jsonl")
 results = load_results("run.jsonl")
@@ -96,7 +105,7 @@ copy and raises `SchemaError` for an invalid change.
 
 ### Tying results to a dataset
 
-Copy the fingerprint that `applied-ai eval check cases.jsonl` prints (or `dataset.fingerprint`)
+Copy the fingerprint that `kernvix eval check cases.jsonl` prints (or `dataset.fingerprint`)
 into the results header, as above. It covers what your application receives: each case's ID,
 query and `metadata`, so put annotations in `notes`, not `metadata`. This input fingerprint
 identifies what was asked, not how it is labelled: correcting a label does not change it and
@@ -108,11 +117,11 @@ the declared subset does not fit the dataset.
 ## Scoring
 
 ```console
-applied-ai eval run cases.jsonl run.jsonl --k 5 --out reports/first
+kernvix eval run cases.jsonl run.jsonl --k 5 --out reports/first
 ```
 
 ```python
-from applied_ai.evaluation import evaluate, load_dataset, load_results
+from kernvix.evaluation import evaluate, load_dataset, load_results
 
 report = evaluate(load_dataset("cases.jsonl"), load_results("run.jsonl"), k=5)
 print(report.summary())
@@ -251,7 +260,7 @@ incomplete or use another ID.
 To investigate one case, regenerate it and score only it. This also prints its evidence:
 
 ```console
-applied-ai eval run cases.jsonl run.jsonl --case descale
+kernvix eval run cases.jsonl run.jsonl --case descale
 ```
 
 A report made with `--case` (`case_ids=` in Python) is marked partial and never passes a gate.
@@ -259,7 +268,7 @@ A report made with `--case` (`case_ids=` in Python) is marked partial and never 
 ## Comparing two runs
 
 ```console
-applied-ai eval compare reports/baseline/report.json reports/candidate/report.json --out reports/diff
+kernvix eval compare reports/baseline/report.json reports/candidate/report.json --out reports/diff
 ```
 
 `eval run ... --baseline reports/baseline/report.json` does the same while scoring. In Python,
@@ -295,6 +304,10 @@ who wrote the file: anyone can recompute the checksum, and custom metric outcome
 judgments cannot be recomputed. For a release, score the saved results from a source you trust
 in the same job that applies the gates.
 
+A version 4 `report.json` written before the SDK was renamed to Kernvix still loads, after the
+same checks, and keeps its own checksum. Its rerun steps go on saying `applied-ai eval run`:
+type `kernvix eval run` with the same arguments.
+
 ## Release gates
 
 Agree the thresholds before looking at candidate results. A gate file is TOML:
@@ -315,7 +328,7 @@ max_regressions = 0
 ```
 
 ```console
-applied-ai eval run cases.jsonl run.jsonl --gates gates.toml --baseline reports/baseline/report.json --out reports/release
+kernvix eval run cases.jsonl run.jsonl --gates gates.toml --baseline reports/baseline/report.json --out reports/release
 ```
 
 On the two-case sample above this exits 1: it has no held-out case, so the first gate has
@@ -355,7 +368,7 @@ result that can be judged. One record per case, after a header:
 ```
 
 ```console
-applied-ai eval run cases.jsonl run.jsonl --reviews reviews.jsonl
+kernvix eval run cases.jsonl run.jsonl --reviews reviews.jsonl
 ```
 
 The hash covers the query, metadata, labels, evidence granularity (the dataset's declaration,
@@ -382,7 +395,7 @@ IDs and any declared granularity agree, and the report is marked `RESCORED`.
 ### Capturing results
 
 ```python
-from applied_ai.evaluation import CaseInput, capture, load_dataset, save_results
+from kernvix.evaluation import CaseInput, capture, load_dataset, save_results
 
 
 def answer(case: CaseInput) -> dict:
@@ -422,7 +435,7 @@ Return any result field except `case_id`; `capture` binds it to the case and tim
 ### Custom metrics
 
 ```python
-from applied_ai.evaluation import Case, Outcome, Result, evaluate, load_dataset, load_results
+from kernvix.evaluation import Case, Outcome, Result, evaluate, load_dataset, load_results
 
 
 class ShortAnswer:
@@ -451,7 +464,7 @@ A handler is one ordinary function, `def` or `async def`, that takes one JSON-co
 and returns one. Business rules stay in it; the SDK adds no policy of its own.
 
 ```python
-from applied_ai import App
+from kernvix import App
 
 
 def triage(request: dict) -> dict:
@@ -492,13 +505,13 @@ differ.
 Run these in `examples/procurement/`:
 
 ```console
-applied-ai doctor
-applied-ai run service:app --input requests/missing-quote.json
+kernvix doctor
+kernvix run service:app --input requests/missing-quote.json
 ```
 
 ```console
 python -m pip install "../../sdk[serve]"
-applied-ai run service:app --port 8000
+kernvix run service:app --port 8000
 ```
 
 `MODULE:APP` is imported from the current folder, which runs that code. `--input` makes one call
@@ -535,14 +548,18 @@ returns `run_id`, `output`, `latency_ms` and `usage`. `GET /health` returns `sta
   wait for either.
 - **Code that blocks the event loop cannot be timed out while it blocks.** An async handler that
   never awaits holds up every request, health included, and gets its 504 only after it returns.
-- **There is no authentication.** The server listens on `127.0.0.1` unless `--host` says
-  otherwise. Do not expose it to a network. Only `application/json` is accepted, but that is a
+- **There is no authentication unless the `App` asks for a token.** The server listens on
+  `127.0.0.1` unless `--host` says otherwise. Do not expose an unprotected one to a network.
+  With `App(..., http_token_env="NAME")`, `POST /invoke` needs `Authorization: Bearer <value of
+  NAME>` and answers 401 otherwise, before reading the body or calling the handler. The server
+  does not start when `NAME` is unset or shorter than 16 characters. `GET /health` stays open.
+  This is one shared token, not user accounts or rate limiting. Only `application/json` is accepted, but that is a
   content-type rule: it is not authentication, does not check the `Host` header and is no
   guarantee against requests from a browser.
 
 ### Shutting down
 
-`app.shutdown()`, which the server and `applied-ai run` call, first waits for this `App`'s handler
+`app.shutdown()`, which the server and `kernvix run` call, first waits for this `App`'s handler
 work that is still running, including work a client already got a 504 for, and then calls
 `on_shutdown`. It waits for HTTP requests and for plain functions started by `ainvoke`, on the
 same event loop. It does not track `invoke`, or async calls you await yourself.
@@ -565,19 +582,19 @@ waited for.
 
 ### Settings and logs
 
-Arguments, then environment variables, then `applied-ai.toml` in the current folder, then
+Arguments, then environment variables, then `kernvix.toml` in the current folder, then
 defaults. `.env` files are never read. Only the value that wins is checked, so `--port` or
 `App(http_timeout_s=)` makes a bad lower-priority value harmless. A mounted `app.asgi()` reads
 only the timeout. A file that is not valid TOML, or has an unknown key, is always an error.
 
-| Setting | Argument | Environment | `applied-ai.toml` | Default |
+| Setting | Argument | Environment | `kernvix.toml` | Default |
 |---|---|---|---|---|
 | Port | `--port` | `PORT` | `port` | 8000 |
-| HTTP timeout (seconds) | `App(http_timeout_s=)` | `APPLIED_AI_TIMEOUT_SECONDS` | `timeout_s` | 30 |
-| Log level | | `APPLIED_AI_LOG_LEVEL` | `log_level` | `info` |
-| Log format (`text`, `json`) | | `APPLIED_AI_LOG_FORMAT` | `log_format` | `text` |
+| HTTP timeout (seconds) | `App(http_timeout_s=)` | `KERNVIX_TIMEOUT_SECONDS` | `timeout_s` | 30 |
+| Log level | | `KERNVIX_LOG_LEVEL` | `log_level` | `info` |
+| Log format (`text`, `json`) | | `KERNVIX_LOG_FORMAT` | `log_format` | `text` |
 
-`applied-ai run` logs one line per call to stderr: run ID, app and version, outcome, latency,
+`kernvix run` logs one line per call to stderr: run ID, app and version, outcome, latency,
 and model and token counts when reported. Payloads, answers, exception messages and request lines
 are not logged. Importing the SDK configures no logging, and `run` leaves an application's own
 logging setup alone.
@@ -587,26 +604,50 @@ logging setup alone.
 From the repository root:
 
 ```console
-applied-ai doctor --target docker
-docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
-docker run --rm -p 127.0.0.1:8000:8000 applied-ai-procurement
+kernvix doctor --target docker
+docker build -f examples/procurement/Dockerfile -t kernvix-procurement .
+docker run --rm -p 127.0.0.1:8000:8000 kernvix-procurement
 ```
 
 The [Dockerfile](../examples/procurement/Dockerfile) builds the wheel, installs it with the
 `serve` extra on slim Python 3.12 and runs as a non-root user. The root `.dockerignore` is an
 allow list, so environment files and other local files never reach the build. Inside the
 container the server binds `0.0.0.0`; `-p 127.0.0.1:...` keeps it reachable from your machine
-only. `python .github/scripts/smoke_container.py applied-ai-procurement` checks health and both
+only. `python .github/scripts/smoke_container.py kernvix-procurement` checks health and both
 sample requests, then removes the container it started.
 
 ## Offline provider
 
 ```python
-from applied_ai.providers import FakeProvider, ModelRequest
+from kernvix.providers import FakeProvider, ModelRequest
 
 provider = FakeProvider({"ping": "pong"}, default="I don't know.")
 print(provider.generate(ModelRequest(prompt="ping")).text)
 ```
+
+## Groq provider (optional, not yet run against Groq)
+
+`GroqProvider(model=..., api_key=...)` is a second `Provider`. Choose it explicitly: there is no
+default model and it reads no environment variable. It needs no extra package.
+
+- One request per `generate`, never retried. `timeout_s` (30 by default) bounds it.
+- Failures raise `ProviderError`, or `ProviderTimeout`, with `status` and, for HTTP 429,
+  `retry_after_s`. The timeout limits connecting and each read and is checked between reads, so it
+  is not a hard limit on the whole call. Messages never carry the key, the prompt or Groq's reply.
+- Inside a run, the token counts Groq reports are recorded once. A count it omits, or a call
+  that failed, leaves the totals unknown, even if a later call reports its counts. The one
+  exception is HTTP 498, which Groq says it does not process. No cost is recorded.
+
+Before using it, confirm in your own account that you are on the Free plan with no payment
+method: see the [protected example](../examples/protected-qa/README.md).
+
+## Deploying to Render (optional, not yet run against Render)
+
+`kernvix deploy up MODULE:APP` prints what a deploy of the current commit would send, using
+no network or account. **`--apply` is switched off** until a live acceptance run is approved; the
+code behind it is tested with a stand-in only. `--out` writes a new file and never replaces one. The
+[protected example](../examples/protected-qa/README.md) has the setup, the conditions and the
+limits. The SDK never creates, resizes, rolls back or deletes a service.
 
 ## Develop
 

@@ -1,5 +1,7 @@
 """Regressions for the findings of the M1 review. All private values here are synthetic."""
 
+from __future__ import annotations
+
 import copy
 import functools
 import json
@@ -13,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from applied_ai.errors import AppliedAIError
-from applied_ai.evaluation import (
+from kernvix.errors import KernvixError
+from kernvix.evaluation import (
     Case,
     ConfigError,
     Corpus,
@@ -67,7 +69,7 @@ def test_closed_stdout_still_writes_the_report(tmp_path: Path) -> None:
     cases.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
     save_results(answered(), tmp_path / "run.jsonl")
     out = tmp_path / "out"
-    command = [sys.executable, "-m", "applied_ai.cli", "eval", "run", str(cases)]
+    command = [sys.executable, "-m", "kernvix.cli", "eval", "run", str(cases)]
     command += [str(tmp_path / "run.jsonl"), "--out", str(out)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         assert process.stdout is not None and process.stderr is not None
@@ -342,7 +344,7 @@ def test_invalid_capture_configuration_is_an_sdk_error(options: dict[str, Any], 
     called: list[object] = []
     arguments: dict[str, Any] = {"run": lambda case: called.append(case), "system": SYSTEM}
     arguments |= options
-    with pytest.raises(AppliedAIError, match=where) as raised:
+    with pytest.raises(KernvixError, match=where) as raised:
         capture(labelled("a"), arguments.pop("run"), **arguments)
     assert isinstance(raised.value, ConfigError)
     assert "SYNTHETIC" not in str(raised.value) and not called

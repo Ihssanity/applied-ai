@@ -1,5 +1,7 @@
 """App, run context, usage, configuration and what gets logged."""
 
+from __future__ import annotations
+
 import asyncio
 import contextvars
 import json
@@ -12,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from applied_ai import App, RunResult, Usage, current_run
-from applied_ai._logging import _Json, _Text
-from applied_ai.config import Config, load_config
-from applied_ai.errors import ConfigError, HandlerTimeout
+from kernvix import App, RunResult, Usage, current_run
+from kernvix._logging import _Json, _Text
+from kernvix.config import Config, load_config
+from kernvix.errors import ConfigError, HandlerTimeout
 
 
 def echo(payload: Any) -> Any:
@@ -254,13 +256,13 @@ FILE = 'port = 1111\ntimeout_s = 11\nlog_level = "error"\nlog_format = "json"\n'
 
 def test_precedence_is_argument_environment_file_default(tmp_path: Path) -> None:
     assert load_config(environ={}, directory=tmp_path) == Config(8000, 30.0, "info", "text")
-    (tmp_path / "applied-ai.toml").write_text(FILE, encoding="utf-8")
+    (tmp_path / "kernvix.toml").write_text(FILE, encoding="utf-8")
     assert load_config(environ={}, directory=tmp_path) == Config(1111, 11.0, "error", "json")
     environment = {
         "PORT": "2222",
-        "APPLIED_AI_TIMEOUT_SECONDS": "2.5",
-        "APPLIED_AI_LOG_LEVEL": "DEBUG",
-        "APPLIED_AI_LOG_FORMAT": "text",
+        "KERNVIX_TIMEOUT_SECONDS": "2.5",
+        "KERNVIX_LOG_LEVEL": "DEBUG",
+        "KERNVIX_LOG_FORMAT": "text",
     }
     assert load_config(environ=environment, directory=tmp_path) == Config(2222, 2.5, "debug")
     chosen = load_config({"port": 3333}, environ=environment, directory=tmp_path)
@@ -274,8 +276,8 @@ def test_precedence_is_argument_environment_file_default(tmp_path: Path) -> None
     [
         ({"PORT": "sk-very-secret"}, "", "PORT"),
         ({"PORT": "70000"}, "", "PORT"),
-        ({"APPLIED_AI_TIMEOUT_SECONDS": "inf"}, "", "APPLIED_AI_TIMEOUT_SECONDS"),
-        ({"APPLIED_AI_LOG_LEVEL": "sk-very-secret"}, "", "APPLIED_AI_LOG_LEVEL"),
+        ({"KERNVIX_TIMEOUT_SECONDS": "inf"}, "", "KERNVIX_TIMEOUT_SECONDS"),
+        ({"KERNVIX_LOG_LEVEL": "sk-very-secret"}, "", "KERNVIX_LOG_LEVEL"),
         ({}, 'port = "sk-very-secret"', "port"),
         ({}, "timeout_s = -1", "timeout_s"),
         ({}, 'sk_key = "sk-very-secret"', "unknown setting"),
@@ -285,7 +287,7 @@ def test_precedence_is_argument_environment_file_default(tmp_path: Path) -> None
 def test_configuration_errors_name_the_setting_not_the_value(
     environment: dict[str, str], content: str, named: str, tmp_path: Path
 ) -> None:
-    (tmp_path / "applied-ai.toml").write_text(content, encoding="utf-8")
+    (tmp_path / "kernvix.toml").write_text(content, encoding="utf-8")
     with pytest.raises(ConfigError, match=named) as caught:
         load_config(environ=environment, directory=tmp_path)
     assert "very-secret" not in str(caught.value)
@@ -317,7 +319,7 @@ def test_logs_hold_identifiers_and_numbers_only(
         return handler(payload)
 
     service = app(later if is_async else handler)
-    with caplog.at_level(logging.INFO, logger="applied_ai"):
+    with caplog.at_level(logging.INFO, logger="kernvix"):
         good = service.invoke({"mode": "ok", "note": "private payload"})
         with pytest.raises(ValueError):
             service.invoke({"mode": "fail", "note": "private payload"})
@@ -334,5 +336,5 @@ def test_logs_hold_identifiers_and_numbers_only(
 
 def test_importing_and_invoking_configure_no_handlers() -> None:
     app(echo).invoke(1)
-    handlers = logging.getLogger("applied_ai").handlers
+    handlers = logging.getLogger("kernvix").handlers
     assert [type(handler) for handler in handlers] == [logging.NullHandler]

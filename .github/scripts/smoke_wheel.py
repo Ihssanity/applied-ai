@@ -4,7 +4,10 @@ Usage: python smoke_wheel.py DIST_DIR. Installing downloads Pydantic from the
 package index; the commands run afterwards need no network.
 """
 
+from __future__ import annotations
+
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -14,8 +17,23 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples" / "standalone-eval"
-REQUIRED = {"applied_ai/py.typed", "applied_ai/cli.py"}
+REQUIRED = {"kernvix/py.typed", "kernvix/cli.py"}
+# What an installed copy must say about itself, checked inside the fresh environment.
+INSTALLED = """
+import importlib.util, sys
+from importlib.metadata import distribution
+from pathlib import Path
+import kernvix
+from kernvix import App
+
+found = distribution("kernvix")
+assert found.metadata["Name"] == "kernvix" and kernvix.__version__ == found.version
+scripts = [(e.name, e.value) for e in found.entry_points if e.group == "console_scripts"]
+assert scripts == [("kernvix", "kernvix.cli:main")], scripts
+assert Path(kernvix.__file__).is_relative_to(Path(sys.prefix))
+assert importlib.util.find_spec("applied_ai") is None
+assert importlib.util.find_spec("uvicorn") is None
+"""
 
 
 def main(dist: Path) -> None:
@@ -24,15 +42,18 @@ def main(dist: Path) -> None:
         names = archive.namelist()
     assert set(names) >= REQUIRED, f"wheel is missing {REQUIRED - set(names)}"
     assert any(name.endswith("/LICENSE") for name in names), "wheel has no licence"
-    assert all(name.startswith(("applied_ai/", "applied_ai-")) for name in names), names
+    assert all(name.startswith(("kernvix/", "kernvix-")) for name in names), names
     with tarfile.open(sdist) as source:
         assert not [name for name in source.getnames() if "/tests/" in name], "tests in sdist"
 
     with tempfile.TemporaryDirectory() as temporary:
+        # Every command runs outside the repository, on a copy of the examples.
+        example = Path(temporary) / "examples" / "standalone-eval"
+        shutil.copytree(ROOT / "examples", example.parent)
         environment = Path(temporary) / "venv"
         venv.create(environment, with_pip=True)
         scripts = environment / ("Scripts" if sys.platform == "win32" else "bin")
-        python, cli = scripts / "python", scripts / "applied-ai"
+        python, cli = scripts / "python", scripts / "kernvix"
 
         def run(*command: object, expect: int = 0, cwd: object = temporary) -> str:
             # Only the installed package can be imported: the repository's src is not on a path.
@@ -50,9 +71,11 @@ def main(dist: Path) -> None:
             return done.stdout
 
         run(python, "-m", "pip", "install", "--quiet", wheel)
+        run(python, "-c", INSTALLED)
+        assert run(cli, "--version").startswith("kernvix ")
         run(cli, "--help")
-        cases, results = EXAMPLE / "cases.jsonl", EXAMPLE / "sample-run.jsonl"
-        output = run(cli, "eval", "check", cases, results, "--corpus", EXAMPLE / "corpus.json")
+        cases, results = example / "cases.jsonl", example / "sample-run.jsonl"
+        output = run(cli, "eval", "check", cases, results, "--corpus", example / "corpus.json")
         assert "compatibility: verified" in output, output
         report = Path(temporary) / "report"
         scored = run(cli, "eval", "run", cases, results, "--k", "1", "--out", report)
@@ -60,9 +83,9 @@ def main(dist: Path) -> None:
         assert (report / "report.json").is_file() and (report / "report.md").is_file()
         run(cli, "eval", "schema")
         # M2: diagnose a seeded failure, compare it with the baseline and fail the gates.
-        seeded = EXAMPLE / "seeded"
+        seeded = example / "seeded"
         score = ("eval", "run", cases)
-        options = ("--corpus", EXAMPLE / "corpus.json", "--k", "2", "--out")
+        options = ("--corpus", example / "corpus.json", "--k", "2", "--out")
         baseline = Path(temporary) / "baseline"
         run(cli, *score, seeded / "baseline.jsonl", *options, baseline)
         gated = ("--gates", seeded / "gates.toml", "--baseline", baseline / "report.json")
@@ -72,19 +95,35 @@ def main(dist: Path) -> None:
         )
         assert "generation_or_citation" in output and "gates: FAILED" in output, output
         run(cli, "eval", "compare", broken / "report.json", baseline / "report.json")
-        demo = run(python, ROOT / "examples" / "procurement" / "demo.py")
+        demo = run(python, example.parent / "procurement" / "demo.py")
         assert "REQ-002: Missing required quote" in demo, demo
-        run(python, "-c", "import applied_ai.providers, applied_ai.evaluation")
+        run(python, "-c", "import kernvix.providers, kernvix.evaluation")
         # M3: one call works without the serve extra, which this environment does not have.
         run(cli, "doctor")
-        procurement = EXAMPLE.parent / "procurement"
+        procurement = example.parent / "procurement"
         one_shot = ("run", "service:app", "--input", "requests/missing-quote.json")
         output = run(cli, *one_shot, cwd=procurement)
         assert '"status": "Missing required quote"' in output, output
         run(cli, "run", "service:app", "--port", "8000", expect=2, cwd=procurement)
-        desk = EXAMPLE.parent / "library-desk"
+        desk = example.parent / "library-desk"
         output = run(cli, "run", "desk:app", "--input", "question.json", cwd=desk)
         assert "21 days" in output, output
+        # M4: the fake path, the lazy adapters and the closed door need no extra or account.
+        run(
+            python,
+            "-c",
+            "from kernvix.providers import GroqProvider; import kernvix.deployment",
+        )
+        protected = example.parent / "protected-qa"
+        output = run(cli, "run", "qa_service:app", "--input", "request.json", cwd=protected)
+        assert "offline fake provider" in output, output
+        run(cli, "deploy", "up", "--help")
+        if shutil.which("git"):  # the dry run names a commit
+            identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+            for arguments in (("init", "-q"), ("add", "."), ("commit", "-qm", "examples")):
+                run("git", *identity, *arguments, cwd=protected)
+            output = run(cli, "deploy", "up", "qa_service:app", cwd=protected)
+            assert '"mode": "dry-run"' in output, output
     print(f"Wheel smoke test passed: {wheel.name}")
 
 

@@ -1,5 +1,7 @@
 """Strict UTF-8 loading with errors that name file, line and field, and result saving."""
 
+from __future__ import annotations
+
 import json
 import math
 import os
@@ -8,8 +10,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from applied_ai.errors import AppliedAIError, SchemaError, _printable
-from applied_ai.evaluation.schema import (
+from kernvix.errors import KernvixError, SchemaError, _printable
+from kernvix.evaluation.schema import (
     SCHEMA_VERSION,
     Case,
     Corpus,
@@ -175,7 +177,7 @@ def save_results(results: ResultSet, path: StrPath) -> None:
         Path(name).write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     except (OSError, ValueError) as error:
         reason = getattr(error, "strerror", None) or "not a usable path"
-        raise AppliedAIError(_printable(f"cannot write {name}: {reason}")) from None
+        raise KernvixError(_printable(f"cannot write {name}: {reason}")) from None
 
 
 def load_corpus(path: StrPath) -> Corpus:

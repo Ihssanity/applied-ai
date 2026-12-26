@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import socket
@@ -9,15 +11,15 @@ from typing import Any, NoReturn
 
 import pytest
 
-import applied_ai
+import kernvix
 
 
 def pytest_configure() -> None:
-    """With APPLIED_AI_REQUIRE_INSTALLED set, refuse to test anything but the installed wheel."""
-    if os.environ.get("APPLIED_AI_REQUIRE_INSTALLED"):
-        location = Path(applied_ai.__file__).resolve()
+    """With KERNVIX_REQUIRE_INSTALLED set, refuse to test anything but the installed wheel."""
+    if os.environ.get("KERNVIX_REQUIRE_INSTALLED"):
+        location = Path(kernvix.__file__).resolve()
         if not location.is_relative_to(Path(sysconfig.get_path("purelib")).resolve()):
-            raise pytest.UsageError(f"applied_ai was not imported from site-packages: {location}")
+            raise pytest.UsageError(f"kernvix was not imported from site-packages: {location}")
 
 
 HEADER: dict[str, Any] = {

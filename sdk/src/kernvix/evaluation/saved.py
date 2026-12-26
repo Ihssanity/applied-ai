@@ -7,15 +7,18 @@ cannot be recomputed, and a report is not signed: this catches edits and damage,
 carefully forged file.
 """
 
+from __future__ import annotations
+
 import json
 import os
+from dataclasses import replace
 from typing import Literal
 
 from pydantic import Field, JsonValue, ValidationError
 
-from applied_ai.errors import SchemaError
-from applied_ai.evaluation.io import StrPath, _parse_object, _read
-from applied_ai.evaluation.metrics import (
+from kernvix.errors import SchemaError
+from kernvix.evaluation.io import StrPath, _parse_object, _read
+from kernvix.evaluation.metrics import (
     BUILTIN_METRICS,
     BUILTIN_SCORES,
     REVIEW_KINDS,
@@ -23,9 +26,9 @@ from applied_ai.evaluation.metrics import (
     State,
     observed,
 )
-from applied_ai.evaluation.report import REPORT_VERSION, CaseReport, Report
-from applied_ai.evaluation.runner import _DIRECTIONS, _METRIC_NAME, _corpus_differences, _review
-from applied_ai.evaluation.schema import (
+from kernvix.evaluation.report import REPORT_VERSION, CaseReport, Report
+from kernvix.evaluation.runner import _DIRECTIONS, _METRIC_NAME, _corpus_differences, _review
+from kernvix.evaluation.schema import (
     Amount,
     Case,
     Corpus,
@@ -142,8 +145,12 @@ class _Inconsistent(ValueError):
     pass
 
 
+# Before the rename, version 4 reports printed this command in their rerun steps.
+_FORMER_COMMAND = "applied-ai"
+
+
 def load_report(path: StrPath) -> Report:
-    """Read a ``report.json`` written by this release and check that it agrees with itself."""
+    """Read a version 4 ``report.json`` and check that it agrees with itself."""
     name = os.fspath(path)
     text = _read(name)
     data = _parse_object(name, text, None)
@@ -161,7 +168,10 @@ def load_report(path: StrPath) -> Report:
     try:
         report = _rebuild(saved)
         if json.loads(report.to_json()) != data:
-            raise _Inconsistent("its totals, diagnostics or checksum do not match its contents")
+            # The whole document must match one rendering; nothing supplied is taken over.
+            report = replace(report, _command=_FORMER_COMMAND)
+            if json.loads(report.to_json()) != data:
+                raise _Inconsistent("its totals, diagnostics or checksum do not match its contents")
     except _Inconsistent as error:
         raise SchemaError(name, f"inconsistent report: {error}") from None
     return report

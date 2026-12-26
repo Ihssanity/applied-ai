@@ -1,5 +1,7 @@
 """The ASGI adapter, driven in process, and mounted inside a host application."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import threading
@@ -10,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from applied_ai import App, current_run
+from kernvix import App, current_run
 
 
 async def request(
@@ -271,7 +273,7 @@ def test_the_timeout_comes_from_the_environment_unless_given(
     async def slow(payload: object) -> None:
         await asyncio.sleep(0.2)
 
-    monkeypatch.setenv("APPLIED_AI_TIMEOUT_SECONDS", "0.02")
+    monkeypatch.setenv("KERNVIX_TIMEOUT_SECONDS", "0.02")
     assert call(app(slow).asgi(), "POST", "/invoke", b"1")[0] == 504
     assert call(app(slow, http_timeout_s=30).asgi(), "POST", "/invoke", b"1")[0] == 200
 

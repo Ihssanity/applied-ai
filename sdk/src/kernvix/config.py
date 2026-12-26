@@ -1,7 +1,9 @@
-"""Settings for serving and logging: arguments, environment, ``applied-ai.toml``, defaults.
+"""Settings for serving and logging: arguments, environment, ``kernvix.toml``, defaults.
 
 ``.env`` files are never read. Errors name the setting and its source, never the value.
 """
+
+from __future__ import annotations
 
 import os
 import sys
@@ -11,14 +13,14 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
-from applied_ai.errors import ConfigError
+from kernvix.errors import ConfigError
 
-CONFIG_FILE = "applied-ai.toml"
+CONFIG_FILE = "kernvix.toml"
 ENVIRONMENT = {
     "port": "PORT",
-    "timeout_s": "APPLIED_AI_TIMEOUT_SECONDS",
-    "log_level": "APPLIED_AI_LOG_LEVEL",
-    "log_format": "APPLIED_AI_LOG_FORMAT",
+    "timeout_s": "KERNVIX_TIMEOUT_SECONDS",
+    "log_level": "KERNVIX_LOG_LEVEL",
+    "log_format": "KERNVIX_LOG_FORMAT",
 }
 _LEVELS = ("debug", "info", "warning", "error")
 _FORMATS = ("text", "json")

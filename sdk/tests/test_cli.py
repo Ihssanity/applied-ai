@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -7,14 +9,14 @@ from pathlib import Path
 import pytest
 from conftest import CASE, HEADER, RESULTS_HEADER, Write
 
-from applied_ai.cli import main
+from kernvix.cli import main
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "standalone-eval"
 
 
 def cli(*args: object, encoding: str = "utf-8") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "applied_ai.cli", *map(str, args)],
+        [sys.executable, "-m", "kernvix.cli", *map(str, args)],
         capture_output=True,
         text=True,
         encoding=encoding,
@@ -29,7 +31,7 @@ def cli(*args: object, encoding: str = "utf-8") -> subprocess.CompletedProcess[s
 def test_help_and_version(args: tuple[str, ...]) -> None:
     done = cli(*args)
     assert done.returncode == 0
-    assert "applied-ai" in done.stdout
+    assert "kernvix" in done.stdout
 
 
 @pytest.mark.parametrize(

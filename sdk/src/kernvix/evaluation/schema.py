@@ -4,6 +4,8 @@
 "explicitly none". The two are never merged.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import unicodedata
@@ -23,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from applied_ai.errors import SchemaError
+from kernvix.errors import SchemaError
 
 SCHEMA_VERSION = 1
 

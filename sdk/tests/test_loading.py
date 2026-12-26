@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
 from typing import Any
@@ -5,7 +7,7 @@ from typing import Any
 import pytest
 from conftest import CASE, HEADER, RESULTS_HEADER, Write
 
-from applied_ai.evaluation import (
+from kernvix.evaluation import (
     Case,
     Dataset,
     Expected,

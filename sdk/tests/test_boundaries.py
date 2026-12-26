@@ -1,5 +1,7 @@
 """Public boundaries: mutation after validation, Python construction, I/O failures."""
 
+from __future__ import annotations
+
 import subprocess
 import sys
 from collections.abc import Callable
@@ -9,7 +11,7 @@ from typing import Any
 import pytest
 from conftest import RESULTS_HEADER, Write
 
-from applied_ai.evaluation import (
+from kernvix.evaluation import (
     Case,
     Corpus,
     Dataset,
@@ -21,7 +23,7 @@ from applied_ai.evaluation import (
     check_compatibility,
     load_results,
 )
-from applied_ai.providers import ModelRequest
+from kernvix.providers import ModelRequest
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "standalone-eval"
 SYSTEM = SystemInfo(name="s", version="1")
@@ -161,7 +163,7 @@ def test_stat_failures_become_schema_errors(monkeypatch: pytest.MonkeyPatch) -> 
     "args", [("eval", "schema"), ("eval", "check", EXAMPLE / "cases.jsonl"), ("--help",)]
 )
 def test_closed_stdout_is_quiet(args: tuple[object, ...]) -> None:
-    command = [sys.executable, "-m", "applied_ai.cli", *map(str, args)]
+    command = [sys.executable, "-m", "kernvix.cli", *map(str, args)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         assert process.stdout is not None
         assert process.stderr is not None
@@ -172,7 +174,7 @@ def test_closed_stdout_is_quiet(args: tuple[object, ...]) -> None:
 
 
 def test_other_output_errors_are_not_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
-    from applied_ai import cli
+    from kernvix import cli
 
     def full_disk(argv: object) -> int:
         raise OSError(28, "No space left on device")

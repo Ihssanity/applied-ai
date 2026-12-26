@@ -1,5 +1,7 @@
 """Run your own function over a dataset's inputs and collect saved results."""
 
+from __future__ import annotations
+
 import copy
 import functools
 import inspect
@@ -10,8 +12,8 @@ from typing import Any
 
 from pydantic import JsonValue, ValidationError
 
-from applied_ai.errors import ConfigError, _printable
-from applied_ai.evaluation.schema import (
+from kernvix.errors import ConfigError, _printable
+from kernvix.evaluation.schema import (
     Dataset,
     DatasetRef,
     Granularity,

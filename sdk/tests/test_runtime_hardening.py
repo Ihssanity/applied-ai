@@ -1,5 +1,7 @@
 """Deadlines, draining at shutdown, settings precedence, key collisions and numeric range."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
@@ -14,12 +16,12 @@ from typing import Any
 import pytest
 from test_http import app, lifespan, request
 
-from applied_ai import App, Usage, current_run
-from applied_ai.cli import main
-from applied_ai.config import load_config
-from applied_ai.errors import ConfigError
+from kernvix import App, Usage, current_run
+from kernvix.cli import main
+from kernvix.config import load_config
+from kernvix.errors import ConfigError
 
-SETTINGS = ("PORT", "APPLIED_AI_TIMEOUT_SECONDS", "APPLIED_AI_LOG_LEVEL", "APPLIED_AI_LOG_FORMAT")
+SETTINGS = ("PORT", "KERNVIX_TIMEOUT_SECONDS", "KERNVIX_LOG_LEVEL", "KERNVIX_LOG_FORMAT")
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +84,7 @@ def test_an_expired_async_request_is_answered_before_its_cleanup_ends(
         await ended.wait()
         await until(lambda: outcomes(caplog))
 
-    with caplog.at_level(logging.INFO, logger="applied_ai"):
+    with caplog.at_level(logging.INFO, logger="kernvix"):
         asyncio.run(scenario())
     assert outcomes(caplog) == ["timeout"]
     assert len(calls) == 1 and unhandled == []
@@ -105,7 +107,7 @@ def test_a_result_that_arrives_after_the_deadline_is_not_published(
         assert (status, body["error"]) == (504, "timeout")
         await service.shutdown()
 
-    with caplog.at_level(logging.INFO, logger="applied_ai"):
+    with caplog.at_level(logging.INFO, logger="kernvix"):
         asyncio.run(scenario())
     assert outcomes(caplog) == ["timeout"]
 
@@ -139,7 +141,7 @@ def test_cancelling_the_request_cancels_the_handler(caplog: pytest.LogCaptureFix
         await service.shutdown()
         assert current_run() is None
 
-    with caplog.at_level(logging.INFO, logger="applied_ai"):
+    with caplog.at_level(logging.INFO, logger="kernvix"):
         asyncio.run(scenario())
     assert seen == ["start", "cancelled"] and outcomes(caplog) == ["cancelled"]
 
@@ -269,7 +271,7 @@ def test_finished_work_is_released() -> None:
 # 3. Each setting is checked where it takes effect
 
 SERVICE = """
-from applied_ai import App
+from kernvix import App
 
 app = App(lambda payload: payload, name="scratch", version="1", http_timeout_s={timeout})
 """
@@ -277,9 +279,9 @@ app = App(lambda payload: payload, name="scratch", version="1", http_timeout_s={
 
 @pytest.fixture
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
-    """``applied-ai run`` in this process, with a server that only records its settings."""
+    """``kernvix run`` in this process, with a server that only records its settings."""
     uvicorn = pytest.importorskip("uvicorn")
-    from applied_ai import _asgi
+    from kernvix import _asgi
 
     seen: dict[str, Any] = {}
     build = _asgi.asgi_app
@@ -299,14 +301,14 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
 
     monkeypatch.setattr(_asgi, "asgi_app", recording)
     monkeypatch.setattr(uvicorn, "Server", Server)
-    monkeypatch.setattr("applied_ai._logging.configure", lambda level, style: None)
+    monkeypatch.setattr("kernvix._logging.configure", lambda level, style: None)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", list(sys.path))
 
     def run(*args: str, timeout: float | None = None, file: str = "") -> tuple[int, Any]:
         seen.clear()
         (tmp_path / "scratch.py").write_text(SERVICE.format(timeout=timeout), encoding="utf-8")
-        (tmp_path / "applied-ai.toml").write_text(file, encoding="utf-8")
+        (tmp_path / "kernvix.toml").write_text(file, encoding="utf-8")
         (tmp_path / "input.json").write_text("1", encoding="utf-8")
         monkeypatch.delitem(sys.modules, "scratch", raising=False)
         monkeypatch.setattr(sys, "dont_write_bytecode", True)
@@ -323,14 +325,14 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
         (
             (),
             None,
-            {"PORT": "2222", "APPLIED_AI_TIMEOUT_SECONDS": "7"},
+            {"PORT": "2222", "KERNVIX_TIMEOUT_SECONDS": "7"},
             'port = "bad"\ntimeout_s = -1',
             (2222, 7.0),
         ),
         (
             ("--port", "3333"),
             10,
-            {"PORT": "sk-secret", "APPLIED_AI_TIMEOUT_SECONDS": "sk-secret"},
+            {"PORT": "sk-secret", "KERNVIX_TIMEOUT_SECONDS": "sk-secret"},
             'port = "bad"\ntimeout_s = -1',
             (3333, 10.0),
         ),
@@ -351,7 +353,7 @@ def test_serving_checks_only_the_value_that_wins(
     assert cli(*args, timeout=timeout, file=file) == (0, effective)
 
 
-@pytest.mark.parametrize("name", ["PORT", "APPLIED_AI_TIMEOUT_SECONDS"])
+@pytest.mark.parametrize("name", ["PORT", "KERNVIX_TIMEOUT_SECONDS"])
 def test_an_invalid_value_that_wins_still_exits_2_unquoted(
     cli: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -368,7 +370,7 @@ def test_an_invalid_value_that_wins_still_exits_2_unquoted(
 def test_one_shot_prefers_the_apps_timeout(
     cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("APPLIED_AI_TIMEOUT_SECONDS", "sk-secret")
+    monkeypatch.setenv("KERNVIX_TIMEOUT_SECONDS", "sk-secret")
     assert cli("--input", "input.json", timeout=10)[0] == 0
 
 
@@ -376,12 +378,12 @@ def test_a_mounted_adapter_reads_only_its_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "applied-ai.toml").write_text('log_level = "bad"', encoding="utf-8")
+    (tmp_path / "kernvix.toml").write_text('log_level = "bad"', encoding="utf-8")
     monkeypatch.setenv("PORT", "sk-secret")
     app().asgi()
-    monkeypatch.setenv("APPLIED_AI_TIMEOUT_SECONDS", "sk-secret")
+    monkeypatch.setenv("KERNVIX_TIMEOUT_SECONDS", "sk-secret")
     app(http_timeout_s=10).asgi()
-    with pytest.raises(ConfigError, match="APPLIED_AI_TIMEOUT_SECONDS") as caught:
+    with pytest.raises(ConfigError, match="KERNVIX_TIMEOUT_SECONDS") as caught:
         app().asgi()
     assert "sk-secret" not in str(caught.value)
 
@@ -484,7 +486,7 @@ def reporting(*reports: dict[str, Any], swallow: bool = False) -> App:
 def test_usage_out_of_range_is_a_controlled_error(
     reports: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.INFO, logger="applied_ai"):
+    with caplog.at_level(logging.INFO, logger="kernvix"):
         with pytest.raises(ConfigError):
             reporting(*reports).invoke(1)
         status, body = asyncio.run(raw(reporting(*reports).asgi()))
@@ -510,7 +512,7 @@ def test_a_timeout_too_large_for_a_float_is_refused(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     huge = "9" * 400
-    (tmp_path / "applied-ai.toml").write_text(f"timeout_s = {huge}", encoding="utf-8")
+    (tmp_path / "kernvix.toml").write_text(f"timeout_s = {huge}", encoding="utf-8")
     with pytest.raises(ConfigError, match="timeout_s"):
         load_config()
     assert main(["doctor"]) == 2

@@ -1,4 +1,6 @@
-"""``applied-ai run`` and ``applied-ai doctor``."""
+"""``kernvix run``, ``doctor`` and ``deploy up``."""
+
+from __future__ import annotations
 
 import asyncio
 import contextlib
@@ -10,14 +12,15 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
 
-from applied_ai import _asgi, _logging
-from applied_ai.config import Config, load_config
-from applied_ai.errors import ConfigError, _printable
-from applied_ai.runtime import MAX_BODY_BYTES, App, _InvalidOutput, _parse_json
+from kernvix import _asgi, _logging
+from kernvix.config import Config, load_config
+from kernvix.errors import ConfigError, _printable
+from kernvix.runtime import MAX_BODY_BYTES, App, _InvalidOutput, _parse_json
 
 
 def _load_app(target: str) -> App:
@@ -34,7 +37,7 @@ def _load_app(target: str) -> App:
         raise ConfigError(f"cannot import {module_name}: it raised {kind}") from None
     app = getattr(module, attribute, None)
     if not isinstance(app, App):
-        raise ConfigError(f"{target} is not an applied_ai App")
+        raise ConfigError(f"{target} is not an kernvix App")
     return app
 
 
@@ -73,9 +76,7 @@ def _serve(app: App, config: Config, host: str) -> int:
     try:
         import uvicorn
     except ImportError:
-        raise ConfigError(
-            "serving needs the serve extra: pip install 'applied-ai[serve]'"
-        ) from None
+        raise ConfigError("serving needs the serve extra: pip install 'kernvix[serve]'") from None
     where = f"http://{host}:{config.port}"
     asgi = _asgi.asgi_app(app, timeout_s=config.timeout_s, max_body_bytes=MAX_BODY_BYTES)
     startup_failed = False
@@ -141,7 +142,7 @@ def doctor(target: str | None) -> int:
     """0 everything needed is there, 1 a tool is missing, 2 the configuration is invalid."""
     status = 0
     print(f"python {platform.python_version()}: ok")
-    print(f"applied-ai {version('applied-ai')}, pydantic {version('pydantic')}: ok")
+    print(f"kernvix {version('kernvix')}, pydantic {version('pydantic')}: ok")
     try:
         config = load_config()
     except ConfigError as error:
@@ -166,3 +167,88 @@ def doctor(target: str | None) -> int:
             print(f"docker engine {_printable(engine)}: ok")
         status = status or int(engine is None)
     return status
+
+
+@contextlib.contextmanager
+def _record_file(out: str | None) -> Iterator[Callable[[str], None]]:
+    """A new file for the record, or nothing when ``out`` is None.
+
+    Only a file that did not exist is written, so no file, link or hard link is ever changed. It
+    is removed again if nothing gets written to it.
+    """
+    if out is None:
+        yield lambda body: None
+        return
+    target = Path(out)
+    refusal = ConfigError(
+        _printable(f"--out {out}: must be a new file in an existing folder; nothing was changed")
+    )
+    parent = target.parent
+    try:
+        # lexists first: Windows would create the target of a dangling link.
+        if parent.is_symlink() or os.path.isjunction(parent) or os.path.lexists(target):
+            raise refusal
+        handle = open(target, "x", encoding="utf-8", newline="\n")  # noqa: SIM115 - closed below
+    except (OSError, ValueError):
+        raise refusal from None
+    written = False
+
+    def write(body: str) -> None:
+        nonlocal written
+        try:
+            handle.write(body + "\n")
+            handle.flush()
+        except OSError:
+            raise ConfigError(_printable(f"--out {out}: cannot be written")) from None
+        written = True
+
+    try:
+        yield write
+    finally:
+        mine = os.fstat(handle.fileno())
+        with contextlib.suppress(OSError):
+            handle.close()
+        if not written:
+            with contextlib.suppress(OSError):
+                if os.path.samestat(mine, os.lstat(target)):
+                    target.unlink()
+
+
+def deploy_up(
+    target: str,
+    *,
+    service: str | None,
+    commit: str | None,
+    apply: bool,
+    no_payment_method: bool,
+    out: str | None,
+) -> int:
+    """0 a dry run or a verified deploy, 1 a deploy that is not verified."""
+    from kernvix import deployment
+
+    with contextlib.redirect_stdout(sys.stderr):
+        app = _load_app(target)
+    if app.http_token_env is None:  # a free web service is public
+        raise ConfigError(f"{target}: a deployment needs App(http_token_env=...)")
+    record = deployment.plan(service or "<service-id>", deployment.local_revision(commit))
+    if record.local.uncommitted_changes:
+        print("warning: uncommitted changes are not part of the commit", file=sys.stderr)
+    if not record.local.on_remote_tracking_branch:
+        print("warning: no remote-tracking branch contains the commit", file=sys.stderr)
+    with _record_file(out) as write:  # reserved before anything is sent
+        if apply:
+            record = deployment.deploy(
+                record,
+                api_key=os.environ.get("RENDER_API_KEY", ""),
+                no_payment_method=no_payment_method,
+            )
+        body = json.dumps(record.to_dict(), indent=2, allow_nan=False)
+        print(body)
+        if not apply:
+            print("DRY RUN: nothing was sent and nothing is deployed", file=sys.stderr)
+        elif record.verified:
+            print("deployed and verified", file=sys.stderr)
+        else:
+            print("NOT VERIFIED: check the record and the Render dashboard", file=sys.stderr)
+        write(body)
+    return 0 if not apply or record.verified else 1

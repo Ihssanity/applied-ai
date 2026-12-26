@@ -4,6 +4,8 @@ Usage: python smoke_container.py IMAGE. Publishes to a free port on 127.0.0.1 on
 nothing but the container it started.
 """
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys

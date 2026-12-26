@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import dataclasses
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from applied_ai.evaluation import (
+from kernvix.evaluation import (
     Case,
     CaseInput,
     Dataset,

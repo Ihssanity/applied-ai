@@ -1,10 +1,11 @@
 # Standalone evaluation files
 
 Synthetic files for a made-up library help desk. They show the version 1 (draft)
-contracts and need no course, model or network.
+contracts and need no course, model or network. Install Kernvix from this repository first
+(`python -m pip install ./sdk`); the commands run from the repository root.
 
 ```console
-applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json --k 1 --out reports/demo
+kernvix eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/sample-run.jsonl --corpus examples/standalone-eval/corpus.json --k 1 --out reports/demo
 ```
 
 The sample run has one deliberate fault: `loan-period` ranks the outdated loan policy first,
@@ -22,7 +23,7 @@ citation list is exhaustive.
 | `answer_checks` (2 cases), pass rate | 0.50 | 0.50 |
 | `abstention` (4 cases), pass rate | 1.00 | 1.00 |
 
-`applied-ai eval check` with the same files validates them without scoring.
+`kernvix eval check` with the same files validates them without scoring.
 
 ## Seeded failures
 
@@ -43,15 +44,15 @@ not a release standard.
 From the repository root, save the baseline report, then score a broken run against it:
 
 ```console
-applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/baseline.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --out reports/baseline
-applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/broken-c-generation.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --baseline reports/baseline/report.json --gates examples/standalone-eval/seeded/gates.toml --out reports/broken
+kernvix eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/baseline.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --out reports/baseline
+kernvix eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/broken-c-generation.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --baseline reports/baseline/report.json --gates examples/standalone-eval/seeded/gates.toml --out reports/broken
 ```
 
 The second command exits with code 1. Then score the repair and compare it with the broken run:
 
 ```console
-applied-ai eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/repaired.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --baseline reports/baseline/report.json --gates examples/standalone-eval/seeded/gates.toml --out reports/repaired
-applied-ai eval compare reports/broken/report.json reports/repaired/report.json
+kernvix eval run examples/standalone-eval/cases.jsonl examples/standalone-eval/seeded/repaired.jsonl --corpus examples/standalone-eval/corpus.json --k 2 --baseline reports/baseline/report.json --gates examples/standalone-eval/seeded/gates.toml --out reports/repaired
+kernvix eval compare reports/broken/report.json reports/repaired/report.json
 ```
 
 `seeded/reviews.jsonl` holds two example judgments of the repaired run. Add

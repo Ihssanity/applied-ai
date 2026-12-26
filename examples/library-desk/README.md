@@ -4,6 +4,7 @@ A small `App` with no connection to procurement: an async handler that answers f
 fake provider. From this folder:
 
 ```console
-applied-ai run desk:app --input question.json
-applied-ai run desk:app --port 8000
+python -m pip install "../../sdk[serve]"   # Kernvix is not published yet
+kernvix run desk:app --input question.json
+kernvix run desk:app --port 8000
 ```

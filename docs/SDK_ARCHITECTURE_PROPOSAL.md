@@ -1,6 +1,6 @@
 # SDK architecture proposal
 
-Status: direction approved with amendments (2026-12-25). **Implemented: milestone M0 only** (§14); everything else here is still a proposal.
+Status: direction approved with amendments (2026-12-25). **Implemented: M0–M3; M4 implemented offline, real acceptance pending** (§14); later milestones are still proposals.
 Branch: `feature/sdk-foundation`. §2 describes the repository as it was at `1e42846`, before M0.
 
 Every requirement or choice below is marked where the difference matters:
@@ -119,7 +119,7 @@ Neither developer nor any student should have to spend money to complete the sup
 | D8 | No composite score | A single number hides a must-abstain failure behind good recall | Users read per-metric results |
 | D9 | The runtime never retries a handler | Retrying can repeat side effects | Callers own retries |
 | D10 | Drive Docker through its CLI and Render through its documented interfaces | No cloud libraries | Details verified in M4 |
-| D11 | Rust, if shipped, is a separate distribution (`applied-ai-native`) imported optionally | Switching the main package to maturin would affect every install and the pure-Python fallback | Two artifacts to release |
+| D11 | Rust, if shipped, is a separate distribution (`kernvix-native`) imported optionally | Switching the main package to maturin would affect every install and the pure-Python fallback | Two artifacts to release |
 
 ### 4.1 Reference implementations
 
@@ -143,7 +143,7 @@ Follows [plan] §3. Files appear in the milestone that needs them.
 sdk/
 ├── pyproject.toml
 ├── README.md
-├── src/applied_ai/
+├── src/kernvix/
 │   ├── __init__.py          # App, current_run (loaded lazily), __version__
 │   ├── py.typed
 │   ├── errors.py
@@ -210,14 +210,14 @@ Rules, enforced by a test: `evaluation` imports only the standard library, Pydan
 
 ## 7. Public Python API design
 
-**Public:** names in `__all__` of `applied_ai`, `applied_ai.evaluation`, `applied_ai.providers`, `applied_ai.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
+**Public:** names in `__all__` of `kernvix`, `kernvix.evaluation`, `kernvix.providers`, `kernvix.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
 
-Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3). Implemented in M2: `compare`, `check_gates`, `load_gates`, `load_reviews`, `load_report` (§7.2, §8.4, §8.5). Implemented in M3: `App`, `Run`, `RunResult`, `Usage`, `current_run`, `HandlerTimeout`, `applied-ai run` and `doctor` (§7.4, §7.6, §7.8, §7.10).
+Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3). Implemented in M2: `compare`, `check_gates`, `load_gates`, `load_reviews`, `load_report` (§7.2, §8.4, §8.5). Implemented in M3: `App`, `Run`, `RunResult`, `Usage`, `current_run`, `HandlerTimeout`, `kernvix run` and `doctor` (§7.4, §7.6, §7.8, §7.10).
 
 ### 7.1 Evaluate saved results
 
 ```python
-from applied_ai.evaluation import evaluate, load_corpus, load_dataset, load_results
+from kernvix.evaluation import evaluate, load_corpus, load_dataset, load_results
 
 report = evaluate(                          # implemented
     load_dataset("cases.jsonl"),
@@ -234,7 +234,7 @@ report.save("reports/baseline")          # report.json and report.md
 ### 7.2 Compare two versions
 
 ```python
-from applied_ai.evaluation import compare
+from kernvix.evaluation import compare
 
 baseline = evaluate(dataset, load_results("baseline.jsonl"), k=5)
 candidate = evaluate(dataset, load_results("candidate.jsonl"), k=5)
@@ -245,7 +245,7 @@ print(diff.regressed)                    # [(case_id, metric), ...]
 To create results from a function instead of writing the files yourself (implemented):
 
 ```python
-from applied_ai.evaluation import CaseInput, capture, save_results
+from kernvix.evaluation import CaseInput, capture, save_results
 
 def my_rag(case: CaseInput) -> dict:          # id, query and a copy of metadata; no labels
     hits = search(case.query)
@@ -268,7 +268,7 @@ The function is synchronous and returns result fields without `case_id`, which `
 Justified because grounding and domain checks differ between applications.
 
 ```python
-from applied_ai.evaluation import Case, Outcome, Result, evaluate
+from kernvix.evaluation import Case, Outcome, Result, evaluate
 
 class MaxAnswerLength:
     name = "max_answer_length"
@@ -287,7 +287,7 @@ A metric receives copies and is called only for successful results. An exception
 ### 7.4 Wrap a plain function
 
 ```python
-from applied_ai import App
+from kernvix import App
 
 def triage(payload: dict) -> dict:
     return {"status": "ready" if payload.get("attachment") else "incomplete"}
@@ -302,7 +302,7 @@ print(run.run_id, run.output, run.latency_ms)
 ### 7.5 Offline provider (implemented, M0)
 
 ```python
-from applied_ai.providers import FakeProvider, ModelRequest
+from kernvix.providers import FakeProvider, ModelRequest
 
 provider = FakeProvider({"What is the limit?": "The limit is 40."}, default="I don't know.")
 reply = provider.generate(ModelRequest(prompt="What is the limit?"))
@@ -318,17 +318,17 @@ app = App(triage, name="triage", version="0.1.0")
 ```
 
 ```console
-$ applied-ai run service:app --port 8000
-$ applied-ai run service:app --input request.json    # one call, no server
+$ kernvix run service:app --port 8000
+$ kernvix run service:app --input request.json    # one call, no server
 ```
 
 ### 7.7 Deploy
 
 ```console
-$ applied-ai doctor
-$ applied-ai deploy up
-$ applied-ai deploy rollback
-$ applied-ai deploy down
+$ kernvix doctor
+$ kernvix deploy up
+$ kernvix deploy rollback
+$ kernvix deploy down
 ```
 
 Shape only. Configuration keys and behaviour are designed in M4 against Render's documentation (§10.3). The command line is the deployment interface; a Python deploy API is [later].
@@ -337,7 +337,7 @@ Shape only. Configuration keys and behaviour are designed in M4 against Render's
 
 ```python
 from fastapi import FastAPI            # the host's dependency, not ours
-from applied_ai import App
+from kernvix import App
 
 api = FastAPI()
 ai = App(triage, name="triage", version="0.1.0")
@@ -350,21 +350,21 @@ def create_ticket(body: dict):
 
 ### 7.9 Exceptions
 
-Implemented: `AppliedAIError` → `SchemaError` (file, line, field), `IncompatibleError`, `ConfigError` (names the argument; also a `ValueError`). Added with their milestones: `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
+Implemented: `KernvixError` → `SchemaError` (file, line, field), `IncompatibleError`, `ConfigError` (names the argument; also a `ValueError`). Added with their milestones: `ProviderError` → `ProviderTimeout`, `HandlerTimeout`, `DeploymentError`. Handler exceptions propagate unchanged from `invoke`.
 
 ### 7.10 Configuration
 
-Precedence: arguments > environment > `applied-ai.toml` > defaults.
+Precedence: arguments > environment > `kernvix.toml` > defaults.
 
 | Variable | Meaning |
 |---|---|
-| `APPLIED_AI_TIMEOUT_SECONDS` | HTTP request timeout |
-| `APPLIED_AI_LOG_LEVEL`, `APPLIED_AI_LOG_FORMAT` | `text` or `json` |
-| `APPLIED_AI_PROVIDER`, `APPLIED_AI_MODEL` | For apps that choose a provider from config |
+| `KERNVIX_TIMEOUT_SECONDS` | HTTP request timeout |
+| `KERNVIX_LOG_LEVEL`, `KERNVIX_LOG_FORMAT` | `text` or `json` |
+| `KERNVIX_PROVIDER`, `KERNVIX_MODEL` | For apps that choose a provider from config |
 | `GROQ_API_KEY` | M4. Never logged or stored |
 | `PORT` | Set by the hosting platform |
 
-`applied-ai.toml` is read from the current folder and takes `port`, `timeout_s`, `log_level` and `log_format`; other keys are errors. The provider and key variables arrive with M4.
+`kernvix.toml` is read from the current folder and takes `port`, `timeout_s`, `log_level` and `log_format`; other keys are errors. The provider and key variables arrive with M4.
 
 No automatic `.env` loading: use the shell, `docker --env-file` or the platform. Validation errors must not echo values (Pydantic's `hide_input_in_errors`), and secrets are never printed by `doctor`.
 
@@ -391,7 +391,7 @@ flowchart LR
 
 ### 8.1 Schemas, version 1 (draft, implemented in M0)
 
-JSONL; the first line is a header. `applied-ai eval schema` prints the JSON Schema.
+JSONL; the first line is a header. `kernvix eval schema` prints the JSON Schema.
 
 **Dataset**
 
@@ -503,7 +503,7 @@ Implemented in M2. Rules apply per case, and per missing evidence ID, so several
 | `escalated` differs from `escalate` | `escalation_mismatch` | Check the hand-off condition. |
 | A label-driven check is `unknown` | `insufficient_data` | Record the missing field. |
 
-`abstention_failure` replaces `generation_or_citation` and `answer_failure` for the same case. Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed facts, expected evidence with ranks, hypothesis, next experiment, and how to rerun the case. Rerunning takes two steps, because scoring saved results cannot show the effect of a change: regenerate that case (`capture(dataset, my_rag, system=..., case_ids=["q-001"])`, or the producer's own tooling), then `applied-ai eval run … --case q-001`. Wording is always "likely", never a proven cause.
+`abstention_failure` replaces `generation_or_citation` and `answer_failure` for the same case. Each diagnostic holds: code, certainty (`supported` / `undetermined`), observed facts, expected evidence with ranks, hypothesis, next experiment, and how to rerun the case. Rerunning takes two steps, because scoring saved results cannot show the effect of a change: regenerate that case (`capture(dataset, my_rag, system=..., case_ids=["q-001"])`, or the producer's own tooling), then `kernvix eval run … --case q-001`. Wording is always "likely", never a proven cause.
 
 **Coverage of the four seeded faults [plan] §5.2:**
 
@@ -579,7 +579,7 @@ Reports contain queries and answers. Retrieved text is included only with an exp
 | Logging | Standard `logging`; nothing configured on import; JSON format in `run`. Fields: run ID, app version, outcome, latency, model, token usage. Payloads and answers are not logged by default |
 | Cost | Recorded only when a provider reports it. No built-in price table |
 | HTTP | `POST /invoke` (`application/json` only), `GET /health`, which makes no model call. Request body size limit, 1 MiB by default |
-| Auth | None in M3 (local). A public deployment needs endpoint protection (§10.3) |
+| Auth | None by default (local). `App(http_token_env=...)` requires a bearer token on `POST /invoke` and refuses to serve without one (§10.3) |
 
 ### 9.2 Providers
 
@@ -601,7 +601,17 @@ class Provider(Protocol):
 | Groq free tier | Proposed first live provider | M4 |
 | Ollama | Possible local, no-account alternative | [later] |
 
-To verify at M4, from official pages: that the free plan needs no payment method, current limits, and which model is available then. No model name is hardcoded. Groq's [rate limits page](https://console.groq.com/docs/rate-limits) says limits are per organization and excess requests get HTTP 429 with `retry-after`; it does not say whether a card is required. A limit error must surface as a clear `ProviderError`, never an unbounded retry. A second live provider is required before advertising portability [plan].
+Checked on official pages on 2026-12-26 (the pages carry no date of their own):
+
+| Question | Documented | Still to check in the account |
+|---|---|---|
+| Payment method | Upgrading to the Developer tier needs one ([billing](https://console.groq.com/docs/billing-faqs)). Nothing says whether free sign-up or an API key does | That no card is asked for. If one is, Groq is not used |
+| Over the free limit | HTTP 429 with `retry-after` ([rate limits](https://console.groq.com/docs/rate-limits)). No page states whether a free organization can ever be charged | That the organization is on the Free plan with nothing on file |
+| Quotas | Per organization. The free-plan figures were not captured; the page points to the account's limits page | The limits shown for the account |
+| Expiring credits | Only "occasionally" promotional credits are mentioned | That the use does not depend on any |
+| Availability and model | No country restriction is documented. [Models](https://console.groq.com/docs/models) lists current IDs | Access from your country; a model ID |
+
+`GroqProvider` is implemented against a stand-in transport and has not called Groq. A failed call makes the run's token totals unknown, except HTTP 498, which [Groq says is not processed](https://console.groq.com/docs/errors). Its timeout limits I/O and is checked between reads; it is not a hard wall-clock bound. Re-check these facts at live acceptance. No model name is hardcoded, a limit error is a `ProviderError` and nothing retries. A second live provider is required before advertising portability [plan].
 
 ---
 
@@ -611,19 +621,19 @@ To verify at M4, from official pages: that the free plan needs no payment method
 
 | Command | Purpose |
 |---|---|
-| `applied-ai doctor [--target docker\|render]` | Python version, config validity, extras, tools on PATH, login and permissions where checkable. Offline unless a target is given |
-| `applied-ai run MODULE:APP [--port N \| --input FILE]` | Local server or single call |
-| `applied-ai eval check CASES [RESULTS] [--corpus F]` | Validate files (implemented) |
-| `applied-ai eval run CASES RESULTS [--corpus F] [--reviews F] [--k 5] [--gates F] [--baseline F] [--case ID] [--out DIR]` | Score |
-| `applied-ai eval compare BASELINE_REPORT CANDIDATE_REPORT [--gates F] [--out DIR]` | Compare saved reports |
-| `applied-ai eval schema [dataset\|results\|corpus\|reviews]` | Print JSON Schema (implemented) |
-| `applied-ai deploy up\|rollback\|down` | Deploy, revert, clean up |
+| `kernvix doctor [--target docker\|render]` | Python version, config validity, extras, tools on PATH, login and permissions where checkable. Offline unless a target is given |
+| `kernvix run MODULE:APP [--port N \| --input FILE]` | Local server or single call |
+| `kernvix eval check CASES [RESULTS] [--corpus F]` | Validate files (implemented) |
+| `kernvix eval run CASES RESULTS [--corpus F] [--reviews F] [--k 5] [--gates F] [--baseline F] [--case ID] [--out DIR]` | Score |
+| `kernvix eval compare BASELINE_REPORT CANDIDATE_REPORT [--gates F] [--out DIR]` | Compare saved reports |
+| `kernvix eval schema [dataset\|results\|corpus\|reviews]` | Print JSON Schema (implemented) |
+| `kernvix deploy up\|rollback\|down` | Deploy, revert, clean up |
 
 `MODULE:APP` imports and executes user code, which is expected for local tools.
 
 ### 10.2 Local and Docker
 
-`run` serves on `127.0.0.1` by default; containers bind `0.0.0.0` explicitly. A documented Dockerfile ([examples/procurement/Dockerfile](../examples/procurement/Dockerfile), owned by the user, not generated): slim Python 3.12 base, install the built wheel with `[serve]`, non-root user, `applied-ai run`. No secrets in the image; `.dockerignore` excludes `.env`.
+`run` serves on `127.0.0.1` by default; containers bind `0.0.0.0` explicitly. A documented Dockerfile ([examples/procurement/Dockerfile](../examples/procurement/Dockerfile), owned by the user, not generated): slim Python 3.12 base, install the built wheel with `[serve]`, non-root user, `kernvix run`. No secrets in the image; `.dockerignore` excludes `.env`.
 
 ### 10.3 Cloud target (M4)
 
@@ -639,15 +649,32 @@ To verify at M4, from official pages: that the free plan needs no payment method
 | Health ([docs](https://render.com/docs/health-checks)) | HTTP path; 2xx/3xx healthy; a deploy that never passes is cancelled and the old one keeps serving | Use `/health` |
 | Rollback ([docs](https://render.com/docs/rollbacks)) | Dashboard or API; disables auto-deploy; does not revert settings; free build artifacts expire after 7 days unless live | Rollback is **not guaranteed** to an old release; redeploying a recorded commit or image is the fallback |
 
-Still to design in M4, without assuming Cloud Run behaviour:
+Re-checked on 2026-12-26 from [free](https://render.com/docs/free), [pricing](https://render.com/pricing), [API reference](https://api-docs.render.com/reference/create-service) and [GitHub](https://render.com/docs/github):
 
-- How a version is identified (commit or image digest) and recorded.
-- **Endpoint protection:** a free web service is public. The deployed example needs a bearer token or equivalent, checked before any model call.
-- Whether to deploy from the repository or a prebuilt image, and where an image can be hosted free.
-- What `deploy down` can delete, and confirmation before it does.
-- A `Target` protocol only as far as Docker and Render actually need it.
+| Question | Documented | Consequence |
+|---|---|---|
+| Payment method | No step for it in creating a free service. Adding a card triggers a $1 check | If sign-up or creation asks for one, stop |
+| Overage | Hobby includes 5 GB bandwidth and 500 build minutes a month. Without a card: services suspended, builds disabled. With one: billed | Attested by the operator; no API field shows it |
+| Workspace and compute plan | Separate. The API's default compute plan is paid (`0.5c-512mb`) | The SDK creates nothing and requires `plan: free` on the service |
+| API | Needs an account key. No plan restriction is stated. Creating a free service through the API is not documented either way | Create once in the dashboard |
+| Private repositories | Any repository you have access to can be deployed; no plan restriction is stated | Confirm in the account |
+| Deployed commit | `commitId` on a deploy; `RENDER_GIT_COMMIT` in the service | `/health` reports the commit, which verifies the deploy |
 
-Verify that the account, the CI and the registry used stay within zero cost (§3.1). Docker Engine is free; Docker Desktop's licence terms depend on the organization.
+Implemented against stand-ins (`kernvix deploy up`); no request has reached Render, and applying is switched off until a live acceptance run is approved. Decided:
+
+- A version is the full commit SHA. The record keeps the intended commit apart from the observed one.
+- The service is created in the dashboard; the SDK never creates one or manages a subscription.
+- "No payment method" is the operator's statement, recorded as such. It is not a billing check.
+- Verified means: that deploy is `live` at the intended commit, `/health` answers 200 `ok` with that commit, and a call without a token gets 401, within the wait. It does not show that an authorised call works.
+- Only documented deploy statuses are recorded; other values become `unrecognized`.
+- `--out` writes a new file only.
+- Before applying is enabled, the [acceptance checklist](../examples/protected-qa/README.md) must pass, including a check that the exact commit's container requires a token.
+- Protection is a shared bearer token checked before the body is read (`examples/protected-qa/`).
+- Deploy from the repository with its Dockerfile; no image registry.
+
+Open for M5: rollback, `deploy down` and its confirmation.
+
+Verify that the account and the CI used stay within zero cost (§3.1). Docker Engine is free; Docker Desktop's licence terms depend on the organization.
 
 ---
 
@@ -675,7 +702,7 @@ Verify that the account, the CI and the registry used stay within zero cost (§3
 | GitHub Actions | CI | Already in use | — | **Keep** |
 | Rust, PyO3, maturin | week 11 | §11.4 | — | **Prototype only** |
 
-Base install: `pip install applied-ai`. Extras appear with their milestones; M0 defines none.
+Base install: `pip install kernvix`. Extras appear with their milestones; M0 defines none.
 
 ### 11.2 Python 3.10 versus 3.12
 
@@ -684,6 +711,10 @@ Base install: `pip install applied-ai`. Extras appear with their milestones; M0 
 - **Recommend `>=3.12`**, tested on 3.12, 3.13 and 3.14. Add 3.11 only if a real user needs it. Add 3.15 once CI passes on it.
 
 ### 11.3 Package name
+
+**Decided (2026-12-26): the SDK is Kernvix.** Distribution, import package and command are all `kernvix`; the sources are in `sdk/src/kernvix/`; the config file is `kernvix.toml` and the SDK's variables start with `KERNVIX_`. The repository keeps its name. The owner reported no PyPI, npm or crates.io package, GitHub repository or product under the exact name that day. Nothing is reserved: check again before publishing. Until then, install from `sdk/` or a built wheel; `pip install kernvix` applies only after publication. The `--out` manifest keeps its name, `.applied-ai-outputs.json`, so earlier outputs stay recognised.
+
+Earlier check, under the former name:
 
 `applied-ai`, `appliedai` and `applied-ai-sdk` returned "not found" on PyPI on 2026-12-25. That does not guarantee PyPI will accept a registration, and the name is generic. Confirm before publishing [plan] §3.
 
@@ -700,7 +731,7 @@ Scoring tens of cases is dominated by file parsing and Python object work, so I 
 | Unit | Each metric with hand-computed values and edge cases (empty vs null, duplicates, ranks, unicode), schema errors, gate logic, config redaction |
 | Evaluator acceptance | Domain-neutral golden fixtures: clean baseline plus the **four seeded faults**; each must produce its diagnostic and fail its gate. Golden `report.json` comparison |
 | Integration | CLI subprocess tests and exit codes; ASGI app driven in process; mount in FastAPI; Docker and Render calls faked |
-| Boundaries | Importing `applied_ai.evaluation` loads no runtime, provider, server or deployment module; base install works without extras |
+| Boundaries | Importing `kernvix.evaluation` loads no runtime, provider, server or deployment module; base install works without extras |
 | Offline | A test fixture blocks sockets for the whole default suite (allowing loopback where needed) |
 | Live, opt-in | Real provider and real cloud smoke tests, run manually on free tiers only; never on pull requests |
 | Cross-platform | Ubuntu and Windows on 3.12–3.14. Claim macOS only once exercised [plan] |
@@ -761,7 +792,7 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 |---|---|
 | Objective | A typed, tested package and draft contracts |
 | Scope | Python 3.12+, tooling, CI matrix and link check, errors, schema v1, loaders, dataset identity, `eval check`, `eval schema`, `FakeProvider`, procurement demo as a plain handler with unchanged output |
-| Files | `sdk/pyproject.toml`, `sdk/src/applied_ai/`, `sdk/tests/`, `.github/`, `examples/standalone-eval/`, `examples/procurement/demo.py` |
+| Files | `sdk/pyproject.toml`, `sdk/src/kernvix/`, `sdk/tests/`, `.github/`, `examples/standalone-eval/`, `examples/procurement/demo.py` |
 | Public APIs | `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `SchemaError`, `FakeProvider`, `ModelRequest`, `ModelResponse`, `Provider` |
 | Acceptance | A bad file names file, line and field, exit 2; clean install needs only Pydantic; both owners run the example on the same input [plan] week 2 |
 | Open | Model collections stay lists and dicts; checks and scoring revalidate a detached copy |
@@ -807,14 +838,14 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | The same input gives the same output offline and in a container |
 | Excludes | Cloud, auth, streaming |
 
-### M4 — Live provider and cloud deploy (week 6, private alpha)
+### M4 — Live provider and cloud deploy (week 6, private alpha) — offline implemented; real acceptance pending
 
 | | |
 |---|---|
 | Objective | One real model call and one real deployment |
 | Scope | Verify Groq and Render free terms; Groq adapter; Render `deploy up`; endpoint protection; health and version output |
 | Depends on | M3; free accounts without a payment method |
-| Files | `providers/groq.py`, `deployment/render.py` |
+| Files | `providers/groq.py`, `deployment/render.py`, `_http.py`, `examples/protected-qa/` |
 | Public APIs | `GroqProvider`, `ProviderError`, `ProviderTimeout`, `DeploymentError`, `DeploymentRecord` |
 | Tests | Faked provider and Render in CI; manual live smoke with saved evidence |
 | Acceptance | A second person deploys from the instructions and uses the URL; no secret in image, log or output |
@@ -867,7 +898,7 @@ Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebui
 
 ## 15. Decisions
 
-**Approved (2026-12-25):** single distribution; Python `>=3.12`; Pydantic as the only mandatory direct dependency; `argparse`; uv, setuptools, pytest, Ruff, strict mypy; optional server dependencies; standalone offline evaluator; versioned JSONL; explicit outcome states; no composite score; explicit abstention, independent of escalation; opaque versioned evidence IDs; label-driven answer checks; human review for subjective evaluation; no telemetry; Rust deferred; working names `applied-ai` / `applied_ai`; zero cost (§3.1); FakeProvider by default, Groq proposed live, Ollama later; Render Free proposed.
+**Approved (2026-12-25):** single distribution; Python `>=3.12`; Pydantic as the only mandatory direct dependency; `argparse`; uv, setuptools, pytest, Ruff, strict mypy; optional server dependencies; standalone offline evaluator; versioned JSONL; explicit outcome states; no composite score; explicit abstention, independent of escalation; opaque versioned evidence IDs; label-driven answer checks; human review for subjective evaluation; no telemetry; Rust deferred; working names `applied-ai` / `applied_ai` (superseded by Kernvix, §11.3); zero cost (§3.1); FakeProvider by default, Groq proposed live, Ollama later; Render Free proposed.
 
 **Approved after the M0 review (2026-12-25):** separate input and label fingerprints; unverified results warn but never satisfy a release gate; `citations_exhaustive`; mandatory `scenario`; first-error validation for M0; opaque evidence IDs with dataset-level granularity; "workflow adapter" means integrating the application handler with the SDK runtime.
 
@@ -877,7 +908,7 @@ Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebui
 |---|---|---|---|
 | O6 | Thresholds and who fixes them | Set before any candidate run | Week 2 [plan] |
 | O10 | Licence for `examples/` | Apache 2.0; unchanged until both owners agree | Before others reuse it |
-| O11 | Distribution and import name | Confirm before publishing | First publish |
+| O11 | Distribution and import name | Decided: `kernvix` (§11.3); recheck availability | First publish |
 | O12 | Meaning of "SDK runtime provider" | The live model | Week 4 |
 
 ### Not verified

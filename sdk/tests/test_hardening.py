@@ -1,13 +1,15 @@
 """Regression tests from the adversarial review of M0."""
 
+from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
 
 import pytest
 from conftest import CASE, HEADER, RESULTS_HEADER, Write
 
-from applied_ai import errors
-from applied_ai.evaluation import (
+from kernvix import errors
+from kernvix.evaluation import (
     Case,
     Dataset,
     Expected,
@@ -86,10 +88,13 @@ def test_header_and_encoding_errors_say_what_to_do(write: Write) -> None:
 
 def test_errors_module_declares_its_public_names() -> None:
     assert errors.__all__ == [
-        "AppliedAIError",
         "ConfigError",
+        "DeploymentError",
         "HandlerTimeout",
         "IncompatibleError",
+        "KernvixError",
+        "ProviderError",
+        "ProviderTimeout",
         "SchemaError",
     ]
 

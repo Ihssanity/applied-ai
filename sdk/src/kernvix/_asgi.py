@@ -1,29 +1,35 @@
 """The HTTP adapter: two routes and the lifespan protocol, written against ASGI directly."""
 
+from __future__ import annotations
+
+import hmac
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 from uuid import uuid4
 
-from applied_ai.errors import HandlerTimeout
-from applied_ai.runtime import App, _InvalidOutput, _parse_json
+from kernvix.errors import ConfigError, HandlerTimeout
+from kernvix.runtime import App, _InvalidOutput, _parse_json
 
 type Message = MutableMapping[str, Any]
 type Receive = Callable[[], Awaitable[Message]]
 type Send = Callable[[Message], Awaitable[None]]
 
-_logger = logging.getLogger("applied_ai.http")
+_logger = logging.getLogger("kernvix.http")
 
 
-async def _reply(send: Send, status: int, body: dict[str, Any], allow: str | None = None) -> None:
+async def _reply(
+    send: Send, status: int, body: dict[str, Any], extra: tuple[str, str] | None = None
+) -> None:
     content = json.dumps(body, allow_nan=False).encode("ascii")
     headers = [
         (b"content-type", b"application/json"),
         (b"content-length", str(len(content)).encode("ascii")),
     ]
-    if allow is not None:
-        headers.append((b"allow", allow.encode("ascii")))
+    if extra is not None:
+        headers.append((extra[0].encode("ascii"), extra[1].encode("ascii")))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": content})
 
@@ -43,16 +49,32 @@ async def _lifespan(app: App, receive: Receive, send: Send) -> None:
             return
 
 
+def _token(variable: str | None) -> bytes | None:
+    """The token requests must carry, or None for an App without protection."""
+    if variable is None:
+        return None
+    value = os.environ.get(variable, "")
+    if len(value) < 16 or not value.isascii() or not value.isprintable() or " " in value:
+        raise ConfigError(f"{variable}: set it to a token of at least 16 characters, no spaces")
+    return value.encode("ascii")
+
+
 def asgi_app(
     app: App, *, timeout_s: float, max_body_bytes: int
 ) -> Callable[[Message, Receive, Send], Awaitable[None]]:
+    token = _token(app.http_token_env)
+
     async def invoke(scope: Message, receive: Receive, send: Send) -> None:
         run_id = uuid4().hex
 
-        async def fail(status: int, category: str) -> None:
-            await _reply(send, status, {"run_id": run_id, "error": category})
+        async def fail(status: int, category: str, extra: tuple[str, str] | None = None) -> None:
+            await _reply(send, status, {"run_id": run_id, "error": category}, extra)
 
         headers = dict(scope["headers"])
+        if token is not None:  # first: an unknown caller gets no body read and no handler
+            scheme, _, given = headers.get(b"authorization", b"").partition(b" ")
+            if scheme.lower() != b"bearer" or not hmac.compare_digest(given, token):
+                return await fail(401, "unauthorized", ("www-authenticate", "Bearer"))
         # A content-type rule, not authentication and no guarantee against browser requests.
         media = headers.get(b"content-type", b"").split(b";")[0].strip().lower()
         if media != b"application/json":
@@ -100,7 +122,7 @@ def asgi_app(
             return await _reply(send, 404, {"run_id": uuid4().hex, "error": "not_found"})
         if scope["method"] != route:
             error = {"run_id": uuid4().hex, "error": "method_not_allowed"}
-            return await _reply(send, 405, error, allow=route)
+            return await _reply(send, 405, error, ("allow", route))
         if path == "/health":
             return await _reply(send, 200, {"status": "ok", "version": app.version})
         await invoke(scope, receive, send)

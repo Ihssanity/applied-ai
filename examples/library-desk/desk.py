@@ -1,7 +1,9 @@
 """A second App, outside procurement: an async handler over the offline fake provider."""
 
-from applied_ai import App, current_run
-from applied_ai.providers import FakeProvider, ModelRequest
+from __future__ import annotations
+
+from kernvix import App, current_run
+from kernvix.providers import FakeProvider, ModelRequest
 
 provider = FakeProvider(
     {"How long is a standard loan?": "A standard loan is 21 days."},

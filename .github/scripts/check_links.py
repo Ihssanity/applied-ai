@@ -3,6 +3,8 @@
 Web links and in-page anchors are not checked, so this needs no network.
 """
 
+from __future__ import annotations
+
 import re
 import subprocess
 import sys

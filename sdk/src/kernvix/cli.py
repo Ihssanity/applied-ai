@@ -4,6 +4,8 @@ Exit codes: 0 success or every gate passed, 1 a gate, a handler or a doctor chec
 standard output was closed early), 2 invalid input, usage, configuration or incompatible files.
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import errno
@@ -15,8 +17,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from applied_ai import __version__
-from applied_ai.errors import AppliedAIError
+from kernvix import __version__
+from kernvix.errors import KernvixError
 
 _GATE_FAILED, _INVALID = 1, 2
 _SCHEMA_KINDS = ("dataset", "results", "corpus", "reviews")
@@ -33,7 +35,7 @@ def _ids(ids: Sequence[str]) -> str:
 
 
 def _check(args: argparse.Namespace) -> int:
-    from applied_ai.evaluation import check_compatibility, load_corpus, load_dataset, load_results
+    from kernvix.evaluation import check_compatibility, load_corpus, load_dataset, load_results
 
     dataset = load_dataset(args.cases)
     results = None if args.results is None else load_results(args.results)
@@ -81,8 +83,8 @@ def _positive(value: str) -> int:
     return number
 
 
-def _not_ours(out: str, name: str) -> AppliedAIError:
-    return AppliedAIError(
+def _not_ours(out: str, name: str) -> KernvixError:
+    return KernvixError(
         f"--out {out}: {name} was not written by this command, or was changed since. "
         "Nothing was touched; use a fresh directory"
     )
@@ -122,7 +124,7 @@ def _claim(out: str, names: Sequence[str], *inputs: str | None) -> None:
         kept = [Path(p).resolve() for p in inputs if p]
         every = (*_REPORTS, *_VERDICTS, _MANIFEST)
         if any(Path(out, name).resolve() in kept for name in every):
-            raise AppliedAIError("--out would overwrite an input file")
+            raise KernvixError("--out would overwrite an input file")
         ours = _manifest(out)
         for name in names:
             path = Path(out, name)
@@ -131,22 +133,22 @@ def _claim(out: str, names: Sequence[str], *inputs: str | None) -> None:
         for name in _VERDICTS:
             Path(out, name).unlink(missing_ok=True)
     except (OSError, ValueError):
-        raise AppliedAIError(f"cannot write report to {out}: the path is not usable") from None
+        raise KernvixError(f"cannot write report to {out}: the path is not usable") from None
 
 
 def _record(out: str, names: Sequence[str]) -> None:
-    from applied_ai.evaluation.report import _replace
+    from kernvix.evaluation.report import _replace
 
     try:
         files = _manifest(out) | {name: _digest(Path(out, name)) for name in names}
         content = json.dumps({"applied_ai_outputs": files}, indent=2, sort_keys=True) + "\n"
         _replace(Path(out, _MANIFEST), content.encode("utf-8"))
     except (OSError, ValueError):
-        raise AppliedAIError(f"cannot write report to {out}: cannot write {_MANIFEST}") from None
+        raise KernvixError(f"cannot write report to {out}: cannot write {_MANIFEST}") from None
 
 
 def _evaluate(args: argparse.Namespace) -> int:
-    from applied_ai.evaluation import (
+    from kernvix.evaluation import (
         check_gates,
         compare,
         evaluate,
@@ -210,7 +212,7 @@ def _evaluate(args: argparse.Namespace) -> int:
 
 
 def _compare(args: argparse.Namespace) -> int:
-    from applied_ai.evaluation import check_gates, compare, load_gates, load_report
+    from kernvix.evaluation import check_gates, compare, load_gates, load_report
 
     if args.out is not None:
         _claim(args.out, _VERDICTS, args.baseline, args.candidate, args.gates)
@@ -234,7 +236,7 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _schema(args: argparse.Namespace) -> int:
-    from applied_ai.evaluation.schema import (
+    from kernvix.evaluation.schema import (
         Case,
         Corpus,
         DatasetHeader,
@@ -264,19 +266,32 @@ def _schema(args: argparse.Namespace) -> int:
 
 
 def _serve_or_call(args: argparse.Namespace) -> int:
-    from applied_ai._commands import run
+    from kernvix._commands import run
 
     return run(args.target, input_path=args.input, host=args.host, port=args.port)
 
 
 def _doctor(args: argparse.Namespace) -> int:
-    from applied_ai._commands import doctor
+    from kernvix._commands import doctor
 
     return doctor(args.target)
 
 
+def _deploy_up(args: argparse.Namespace) -> int:
+    from kernvix._commands import deploy_up
+
+    return deploy_up(
+        args.target,
+        service=args.service,
+        commit=args.commit,
+        apply=args.apply,
+        no_payment_method=args.no_payment_method,
+        out=args.out,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="applied-ai", description="Applied AI SDK")
+    parser = argparse.ArgumentParser(prog="kernvix", description="Kernvix SDK")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
 
@@ -305,6 +320,32 @@ def _parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("--target", choices=("docker",), help="also check this target")
     doctor.set_defaults(run=_doctor)
+
+    deployment = commands.add_parser("deploy", help="deploy to a free cloud service")
+    steps = deployment.add_subparsers(metavar="ACTION", required=True)
+    up = steps.add_parser(
+        "up",
+        help="deploy a commit to an existing free Render service (dry run unless --apply)",
+        description="Import MODULE, check the App requires a token, and print what a deploy of "
+        "the commit would send. Nothing is sent without --apply. This runs your code.",
+        epilog="Exit codes: 0 dry run or verified deploy, 1 deploy not verified, 2 refused or "
+        "invalid.",
+    )
+    up.add_argument("target", metavar="MODULE:APP")
+    up.add_argument("--service", metavar="ID", help="the Render service ID (needed to --apply)")
+    up.add_argument("--commit", metavar="SHA", help="full commit SHA (default: HEAD)")
+    up.add_argument(
+        "--apply",
+        action="store_true",
+        help="send the requests (disabled until a live acceptance run is approved)",
+    )
+    up.add_argument(
+        "--no-payment-method",
+        action="store_true",
+        help="state that the Render workspace has no payment method on file (needed to --apply)",
+    )
+    up.add_argument("--out", metavar="FILE", help="also write the record here")
+    up.set_defaults(run=_deploy_up)
 
     evaluation = commands.add_parser("eval", help="work with evaluation files")
     actions = evaluation.add_subparsers(metavar="ACTION", required=True)
@@ -397,7 +438,7 @@ def _run(argv: Sequence[str] | None) -> int:
     args = _parser().parse_args(argv)
     try:
         status: int = args.run(args)
-    except AppliedAIError as error:
+    except KernvixError as error:
         print(f"error: {error}", file=sys.stderr)
         return _INVALID
     return status

@@ -5,6 +5,8 @@ on every path, so the same handler sees and returns the same values everywhere. 
 retried, and no usage or cost is estimated.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 import json
@@ -20,15 +22,15 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import uuid4
 
-from applied_ai.errors import ConfigError, HandlerTimeout
+from kernvix.errors import ConfigError, HandlerTimeout
 
 __all__ = ["App", "Run", "RunResult", "Usage", "current_run"]
 
 MAX_BODY_BYTES = 1024 * 1024
 MAX_TOKENS = 2**63 - 1  # what a signed 64-bit reader of the JSON can hold
-_logger = logging.getLogger("applied_ai.runtime")
+_logger = logging.getLogger("kernvix.runtime")
 # Importing configures nothing; without this, errors would reach stderr on their own.
-logging.getLogger("applied_ai").addHandler(logging.NullHandler())
+logging.getLogger("kernvix").addHandler(logging.NullHandler())
 
 
 @dataclass(frozen=True)
@@ -133,7 +135,7 @@ class Run:
         )
 
 
-_CURRENT: ContextVar[Run | None] = ContextVar("applied_ai_run", default=None)
+_CURRENT: ContextVar[Run | None] = ContextVar("kernvix_run", default=None)
 
 
 def current_run() -> Run | None:
@@ -238,9 +240,12 @@ class App:
     """One handler with a name, a version and three ways to call it.
 
     ``http_timeout_s`` applies to HTTP requests only. Left as None it comes from
-    ``APPLIED_AI_TIMEOUT_SECONDS``, then ``applied-ai.toml``, then 30 seconds.
+    ``KERNVIX_TIMEOUT_SECONDS``, then ``kernvix.toml``, then 30 seconds.
+    ``http_token_env`` names an environment variable holding a bearer token. With it, ``POST
+    /invoke`` answers 401 without that token, and serving refuses to start when the variable is
+    unset or shorter than 16 characters. ``GET /health`` stays open.
     ``on_startup`` and ``on_shutdown`` take no arguments and may be async. The server and
-    ``applied-ai run`` call them; other callers use ``startup()`` and ``shutdown()``.
+    ``kernvix run`` call them; other callers use ``startup()`` and ``shutdown()``.
     """
 
     def __init__(
@@ -250,6 +255,7 @@ class App:
         name: str,
         version: str,
         http_timeout_s: float | None = None,
+        http_token_env: str | None = None,
         on_startup: Callable[[], object] | None = None,
         on_shutdown: Callable[[], object] | None = None,
     ) -> None:
@@ -262,9 +268,14 @@ class App:
             type(http_timeout_s) in (int, float) and 0 < http_timeout_s <= sys.float_info.max
         ):
             raise ConfigError("http_timeout_s: must be a positive number")
+        if http_token_env is not None and not (
+            isinstance(http_token_env, str) and http_token_env.isidentifier()
+        ):
+            raise ConfigError("http_token_env: must be the name of an environment variable")
         self.name = name
         self.version = version
         self.http_timeout_s = http_timeout_s
+        self.http_token_env = http_token_env
         self._handler = handler
         self._is_async = inspect.iscoroutinefunction(handler) or inspect.iscoroutinefunction(
             getattr(handler, "__call__", None)  # noqa: B004 - an object with an async __call__
@@ -318,8 +329,8 @@ class App:
 
         A host that mounts it must call ``startup()`` and ``shutdown()`` itself.
         """
-        from applied_ai._asgi import asgi_app
-        from applied_ai.config import load_config
+        from kernvix._asgi import asgi_app
+        from kernvix.config import load_config
 
         timeout_s = self.http_timeout_s
         if timeout_s is None:

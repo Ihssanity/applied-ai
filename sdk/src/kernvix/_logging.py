@@ -1,10 +1,12 @@
-"""Log output for ``applied-ai run``. Importing the SDK never configures logging."""
+"""Log output for ``kernvix run``. Importing the SDK never configures logging."""
+
+from __future__ import annotations
 
 import json
 import logging
 import sys
 
-from applied_ai.errors import _printable
+from kernvix.errors import _printable
 
 # The only record attributes written out: identifiers and numbers, never payloads or answers.
 _FIELDS = (
@@ -45,7 +47,7 @@ class _Json(logging.Formatter):
 
 def configure(level: str, style: str) -> None:
     """Send SDK records to stderr, unless the application has already set logging up."""
-    logger = logging.getLogger("applied_ai")
+    logger = logging.getLogger("kernvix")
     ours = [h for h in logger.handlers if not isinstance(h, logging.NullHandler)]
     if ours or logging.getLogger().handlers:
         return

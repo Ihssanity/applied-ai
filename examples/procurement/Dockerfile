@@ -1,7 +1,7 @@
 # Build from the repository root:
-#   docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
+#   docker build -f examples/procurement/Dockerfile -t kernvix-procurement .
 # Run, published to this machine only:
-#   docker run --rm -p 127.0.0.1:8000:8000 applied-ai-procurement
+#   docker run --rm -p 127.0.0.1:8000:8000 kernvix-procurement
 
 FROM python:3.12-slim AS wheel
 WORKDIR /src
@@ -18,4 +18,4 @@ USER app
 ENV PORT=8000 PYTHONDONTWRITEBYTECODE=1
 EXPOSE 8000
 # 0.0.0.0 is inside the container; the host decides what to publish.
-CMD ["applied-ai", "run", "service:app", "--host", "0.0.0.0"]
+CMD ["kernvix", "run", "service:app", "--host", "0.0.0.0"]

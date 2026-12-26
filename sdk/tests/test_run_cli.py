@@ -1,4 +1,6 @@
-"""``applied-ai run`` and ``doctor``, import boundaries, and the same output on every path."""
+"""``kernvix run`` and ``doctor``, import boundaries, and the same output on every path."""
+
+from __future__ import annotations
 
 import json
 import os
@@ -13,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from applied_ai.cli import main
+from kernvix.cli import main
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 PROCUREMENT = EXAMPLES / "procurement"
@@ -22,7 +24,7 @@ REQUESTS = {
     "with-quote": {"request_id": "REQ-001", "status": "Ready for review"},
 }
 SERVICE = """
-from applied_ai import App
+from kernvix import App
 
 def handle(payload):
     print("handler chatter")
@@ -39,15 +41,15 @@ not_an_app = 3
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("PORT", "APPLIED_AI_TIMEOUT_SECONDS"):
+    for name in ("PORT", "KERNVIX_TIMEOUT_SECONDS"):
         monkeypatch.delenv(name, raising=False)
-    for name in ("APPLIED_AI_LOG_LEVEL", "APPLIED_AI_LOG_FORMAT"):
+    for name in ("KERNVIX_LOG_LEVEL", "KERNVIX_LOG_FORMAT"):
         monkeypatch.delenv(name, raising=False)
 
 
 def command(*args: object, cwd: Path, **environment: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "applied_ai.cli", *map(str, args)],
+        [sys.executable, "-m", "kernvix.cli", *map(str, args)],
         cwd=cwd,
         env={**os.environ, **environment},
         capture_output=True,
@@ -76,9 +78,7 @@ def test_one_shot_prints_one_json_result(tmp_path: Path) -> None:
 
 def test_json_logs_on_request(tmp_path: Path) -> None:
     path = service(tmp_path, 1)
-    done = command(
-        "run", "scratch:app", "--input", path, cwd=tmp_path, APPLIED_AI_LOG_FORMAT="json"
-    )
+    done = command("run", "scratch:app", "--input", path, cwd=tmp_path, KERNVIX_LOG_FORMAT="json")
     [record] = [line for line in done.stderr.splitlines() if line.startswith("{")]
     assert json.loads(record)["run_id"] == json.loads(done.stdout)["run_id"]
 
@@ -101,8 +101,8 @@ def test_a_failing_handler_exits_1_without_its_message(
     [
         ("scratch", "MODULE:APP"),
         ("absent:app", "no module named absent"),
-        ("scratch:missing", "not an applied_ai App"),
-        ("scratch:not_an_app", "not an applied_ai App"),
+        ("scratch:missing", "not an kernvix App"),
+        ("scratch:not_an_app", "not an kernvix App"),
         ("explodes:app", "it raised RuntimeError"),
     ],
 )
@@ -137,7 +137,7 @@ def test_serving_without_the_extra_exits_2_but_one_shot_works(
     monkeypatch.setitem(sys.modules, "uvicorn", None)  # as if it were not installed
     monkeypatch.delitem(sys.modules, "scratch", raising=False)
     assert main(["run", "scratch:app", "--port", "8123"]) == 2
-    assert "applied-ai[serve]" in capsys.readouterr().err
+    assert "kernvix[serve]" in capsys.readouterr().err
     assert main(["run", "scratch:app", "--input", str(path)]) == 0
 
 
@@ -162,10 +162,10 @@ def test_doctor_is_offline_and_names_what_is_wrong(
     monkeypatch.setattr(subprocess, "run", no_subprocess)
     assert main(["doctor"]) == 0
     assert "configuration: ok (port 8000" in capsys.readouterr().out
-    monkeypatch.setenv("APPLIED_AI_TIMEOUT_SECONDS", "sk-secret")
+    monkeypatch.setenv("KERNVIX_TIMEOUT_SECONDS", "sk-secret")
     assert main(["doctor"]) == 2
     out = capsys.readouterr().out
-    assert "APPLIED_AI_TIMEOUT_SECONDS" in out and "sk-secret" not in out
+    assert "KERNVIX_TIMEOUT_SECONDS" in out and "sk-secret" not in out
 
 
 @pytest.mark.parametrize(
@@ -206,29 +206,29 @@ def modules_after(statement: str, cwd: Path) -> set[str]:
     return set(done.stderr.split())
 
 
-RUNTIME = {"applied_ai.runtime", "applied_ai.config", "applied_ai._asgi", "applied_ai._commands"}
+RUNTIME = {"kernvix.runtime", "kernvix.config", "kernvix._asgi", "kernvix._commands"}
 SERVERS = {"fastapi", "starlette", "uvicorn", "httpx"}
 
 
 def test_evaluation_and_providers_load_no_runtime(tmp_path: Path) -> None:
-    for statement in ("import applied_ai.evaluation", "import applied_ai.providers"):
+    for statement in ("import kernvix.evaluation", "import kernvix.providers"):
         assert not modules_after(statement, tmp_path) & (RUNTIME | SERVERS)
 
 
 def test_the_runtime_needs_neither_pydantic_nor_a_server(tmp_path: Path) -> None:
-    loaded = modules_after("from applied_ai import App, current_run", tmp_path)
-    assert "applied_ai.runtime" in loaded
-    assert not loaded & (SERVERS | {"pydantic", "applied_ai.providers", "applied_ai.evaluation"})
+    loaded = modules_after("from kernvix import App, current_run", tmp_path)
+    assert "kernvix.runtime" in loaded
+    assert not loaded & (SERVERS | {"pydantic", "kernvix.providers", "kernvix.evaluation"})
 
 
 def test_one_shot_loads_no_server_or_evaluator(tmp_path: Path) -> None:
     path = service(tmp_path, 1)
     loaded = modules_after(
-        "from applied_ai.cli import main; "
+        "from kernvix.cli import main; "
         f"assert main(['run', 'scratch:app', '--input', {str(path)!r}]) == 0",
         tmp_path,
     )
-    assert not loaded & (SERVERS | {"pydantic", "applied_ai.evaluation"})
+    assert not loaded & (SERVERS | {"pydantic", "kernvix.evaluation"})
 
 
 # One handler, the same output
@@ -275,7 +275,7 @@ print(json.dumps(answers))
 @contextmanager
 def serving(cwd: Path, port: int) -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
-        [sys.executable, "-m", "applied_ai.cli", "run", "service:app", "--port", str(port)],
+        [sys.executable, "-m", "kernvix.cli", "run", "service:app", "--port", str(port)],
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -339,7 +339,7 @@ def test_the_second_example_runs_offline() -> None:
 
 
 HOOKS = """
-from applied_ai import App
+from kernvix import App
 
 def broken():
     raise RuntimeError("sk-secret-in-message")

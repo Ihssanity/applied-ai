@@ -1,13 +1,15 @@
 """Scoring, compatibility and reports. Expected numbers are worked out by hand."""
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from applied_ai.cli import main
-from applied_ai.evaluation import (
+from kernvix.cli import main
+from kernvix.evaluation import (
     Case,
     Corpus,
     Dataset,

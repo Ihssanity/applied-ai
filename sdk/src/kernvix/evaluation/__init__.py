@@ -2,29 +2,31 @@
 release gates and human reviews.
 """
 
-from applied_ai.errors import ConfigError, IncompatibleError, SchemaError
-from applied_ai.evaluation.capturing import CaseInput, capture
-from applied_ai.evaluation.compare import Change, Comparison, compare
-from applied_ai.evaluation.diagnostics import Diagnostic, EvidenceRank
-from applied_ai.evaluation.gates import (
+from __future__ import annotations
+
+from kernvix.errors import ConfigError, IncompatibleError, SchemaError
+from kernvix.evaluation.capturing import CaseInput, capture
+from kernvix.evaluation.compare import Change, Comparison, compare
+from kernvix.evaluation.diagnostics import Diagnostic, EvidenceRank
+from kernvix.evaluation.gates import (
     Gate,
     GateOutcome,
     GateResult,
     check_gates,
     load_gates,
 )
-from applied_ai.evaluation.io import (
+from kernvix.evaluation.io import (
     load_corpus,
     load_dataset,
     load_results,
     load_reviews,
     save_results,
 )
-from applied_ai.evaluation.metrics import Metric, Outcome, State
-from applied_ai.evaluation.report import CaseReport, Failure, Report, Tally
-from applied_ai.evaluation.runner import evaluate
-from applied_ai.evaluation.saved import load_report
-from applied_ai.evaluation.schema import (
+from kernvix.evaluation.metrics import Metric, Outcome, State
+from kernvix.evaluation.report import CaseReport, Failure, Report, Tally
+from kernvix.evaluation.runner import evaluate
+from kernvix.evaluation.saved import load_report
+from kernvix.evaluation.schema import (
     SCHEMA_VERSION,
     AnswerChecks,
     Case,

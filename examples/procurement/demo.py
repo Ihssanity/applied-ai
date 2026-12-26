@@ -1,5 +1,7 @@
 """Run a synthetic procurement intake example offline."""
 
+from __future__ import annotations
+
 from importlib.metadata import version
 
 
@@ -15,7 +17,7 @@ def main() -> None:
         {"request_id": "REQ-001", "quote_required": True, "quote": "quote-001.pdf"},
         {"request_id": "REQ-002", "quote_required": True, "quote": None},
     )
-    print(f"Applied AI SDK {version('applied-ai')}")
+    print(f"Kernvix SDK {version('kernvix')}")
     for request in requests:
         response = handle(request)
         print(f"{response['request_id']}: {response['status']}")

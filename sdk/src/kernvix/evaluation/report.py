@@ -5,6 +5,8 @@ producer error messages, producer settings and metadata are never copied into it
 be modified after scoring.
 """
 
+from __future__ import annotations
+
 import contextlib
 import json
 import os
@@ -12,15 +14,15 @@ import re
 import shutil
 import statistics
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from applied_ai.errors import AppliedAIError, _printable
-from applied_ai.evaluation.diagnostics import Diagnostic, diagnose
-from applied_ai.evaluation.metrics import Outcome, State
-from applied_ai.evaluation.schema import _hash
+from kernvix.errors import KernvixError, _printable
+from kernvix.evaluation.diagnostics import Diagnostic, diagnose
+from kernvix.evaluation.metrics import Outcome, State
+from kernvix.evaluation.schema import _hash
 
 REPORT_VERSION = 4
 _NOT_PASSED = (State.FAIL, State.UNKNOWN, State.ERROR, State.NEEDS_REVIEW)
@@ -92,7 +94,7 @@ class Tally:
         return self.score_type is not None and self.scored < self.applicable
 
     @classmethod
-    def of(cls, outcomes: Iterable[Outcome], scoring: tuple[str, str] | None = None) -> "Tally":
+    def of(cls, outcomes: Iterable[Outcome], scoring: tuple[str, str] | None = None) -> Tally:
         outcomes = list(outcomes)
         counts = {state: sum(o.state is state for o in outcomes) for state in State}
         applicable = len(outcomes) - counts[State.NOT_APPLICABLE]
@@ -190,7 +192,7 @@ def _write_files(directory: str | os.PathLike[str], files: dict[str, str]) -> No
     except (OSError, ValueError) as error:
         reason = getattr(error, "strerror", None) or "not a usable path"
         message = f"cannot write report to {os.fspath(directory)}: {reason}"
-        raise AppliedAIError(_printable(message)) from None
+        raise KernvixError(_printable(message)) from None
 
 
 def _json(value: object) -> str:
@@ -220,6 +222,8 @@ class Report:
     cases: tuple[CaseReport, ...]
     selection: tuple[str, ...] | None  # the case IDs the evaluator was asked to score
     reviews: dict[str, Any] | None  # which human reviews applied and which were stale
+    # The console command in rerun steps. Only load_report changes it, for an older report.
+    _command: str = field(default="kernvix", repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _seal(self)
@@ -232,7 +236,8 @@ class Report:
     def diagnostics(self) -> list[Diagnostic]:
         """Likely causes of what went wrong, by case. Derived from the report alone."""
         inventory = None if self.corpus is None else frozenset(self.corpus["ids"])
-        return [item for case in self.cases for item in diagnose(case, self.k, inventory)]
+        found = (diagnose(case, self.k, inventory, self._command) for case in self.cases)
+        return [item for items in found for item in items]
 
     def metrics(self, scenario: str | None = None) -> dict[str, Tally]:
         chosen = [case for case in self.cases if scenario in (None, case.scenario)]
@@ -518,8 +523,8 @@ class Report:
             if case.observed is None:
                 lines.append("- No result")
             else:
-                for field, value in case.observed.items():
-                    lines.append(f"- {field}: {'not recorded' if value is None else _code(value)}")
+                for key, value in case.observed.items():
+                    lines.append(f"- {key}: {'not recorded' if value is None else _code(value)}")
             for metric in self.metric_versions:
                 outcome = case.outcomes[metric]
                 detail = f" {_code(outcome.detail)}" if outcome.detail else ""

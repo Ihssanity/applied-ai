@@ -1,5 +1,7 @@
 """Diagnostics, comparison, release gates, human reviews and saved reports."""
 
+from __future__ import annotations
+
 import copy
 import hashlib
 import json
@@ -12,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from applied_ai.cli import main
-from applied_ai.evaluation import (
+from kernvix.cli import main
+from kernvix.evaluation import (
     Case,
     ConfigError,
     Corpus,
@@ -38,7 +40,7 @@ from applied_ai.evaluation import (
     load_results,
     load_reviews,
 )
-from applied_ai.evaluation.schema import _hash
+from kernvix.evaluation.schema import _hash
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "standalone-eval"
 SEEDED = EXAMPLE / "seeded"
@@ -765,7 +767,7 @@ def test_outputs_are_identical_across_processes(tmp_path: Path) -> None:
             out,
         )
         done = subprocess.run(
-            [sys.executable, "-m", "applied_ai.cli", *args],
+            [sys.executable, "-m", "kernvix.cli", *args],
             capture_output=True,
             env={**os.environ, "PYTHONHASHSEED": seed, "PYTHONIOENCODING": "utf-8"},
             check=False,

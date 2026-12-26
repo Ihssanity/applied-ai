@@ -1,5 +1,7 @@
 """Work that has not started yet when its caller gives up must never start."""
 
+from __future__ import annotations
+
 import asyncio
 import threading
 import time
@@ -9,7 +11,7 @@ from contextvars import ContextVar
 import pytest
 from test_http import app, request
 
-from applied_ai import current_run
+from kernvix import current_run
 
 
 async def until(event: threading.Event) -> None:
@@ -38,7 +40,7 @@ def test_expired_async_work_does_not_start(caplog: pytest.LogCaptureFixture) -> 
             (body["run_id"], "timeout")
         ]
 
-    with caplog.at_level("INFO", logger="applied_ai"):
+    with caplog.at_level("INFO", logger="kernvix"):
         asyncio.run(scenario())
 
 

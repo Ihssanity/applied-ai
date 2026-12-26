@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import socket
 import subprocess
 import sys
@@ -6,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from applied_ai.providers import FakeProvider, ModelRequest, Provider
+from kernvix.providers import FakeProvider, ModelRequest, Provider
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -20,22 +22,22 @@ def loaded_after(statement: str) -> set[str]:
 
 
 def test_importing_the_package_loads_nothing_heavy() -> None:
-    modules = loaded_after("import applied_ai")
+    modules = loaded_after("import kernvix")
     assert "pydantic" not in modules
-    assert not {name for name in modules if name.startswith("applied_ai.")}
+    assert not {name for name in modules if name.startswith("kernvix.")}
 
 
 def test_evaluation_import_boundary() -> None:
-    modules = loaded_after("import applied_ai.evaluation")
-    ours = {name for name in modules if name.startswith("applied_ai")}
-    outside = {name for name in ours if not name.startswith("applied_ai.evaluation")}
-    assert outside == {"applied_ai", "applied_ai.errors"}
+    modules = loaded_after("import kernvix.evaluation")
+    ours = {name for name in modules if name.startswith("kernvix")}
+    outside = {name for name in ours if not name.startswith("kernvix.evaluation")}
+    assert outside == {"kernvix", "kernvix.errors"}
     servers_and_providers = {"anthropic", "fastapi", "groq", "httpx", "starlette", "uvicorn"}
     assert not modules & servers_and_providers
 
 
 def test_providers_do_not_need_pydantic() -> None:
-    assert "pydantic" not in loaded_after("import applied_ai.providers")
+    assert "pydantic" not in loaded_after("import kernvix.providers")
 
 
 def test_network_guard_is_active() -> None:
@@ -76,7 +78,19 @@ def test_procurement_demo_output_is_unchanged() -> None:
         check=True,
     )
     assert done.stdout.splitlines() == [
-        "Applied AI SDK 0.0.0",
+        "Kernvix SDK 0.0.0",
         "REQ-001: Ready for review",
         "REQ-002: Missing required quote",
     ]
+
+
+def test_network_code_loads_only_when_an_adapter_is_asked_for() -> None:
+    adapters = {"kernvix._http", "kernvix.providers.groq", "kernvix.deployment"}
+    for statement in (
+        "import kernvix",
+        "from kernvix.providers import FakeProvider",
+        "import kernvix.evaluation",
+        "from kernvix import App; App(str, name='a', version='1', http_token_env='T')",
+    ):
+        assert not loaded_after(statement) & (adapters | {"urllib.request"}), statement
+    assert "kernvix.providers.groq" in loaded_after("from kernvix.providers import GroqProvider")

@@ -6,6 +6,7 @@
 !sdk/src
 !examples/procurement/demo.py
 !examples/procurement/service.py
+!examples/protected-qa/qa_service.py
 **/__pycache__
 **/*.py[cod]
 **/*.egg-info

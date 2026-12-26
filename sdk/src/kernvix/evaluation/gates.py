@@ -3,6 +3,8 @@
 Counts are recomputed from the case outcomes; no summary in a report is read.
 """
 
+from __future__ import annotations
+
 import os
 import tomllib
 from collections.abc import Sequence
@@ -11,12 +13,12 @@ from typing import Any, Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
-from applied_ai.errors import ConfigError, IncompatibleError, SchemaError, _printable
-from applied_ai.evaluation.compare import Comparison, compare
-from applied_ai.evaluation.io import StrPath, _read
-from applied_ai.evaluation.metrics import REVIEW_KINDS, State
-from applied_ai.evaluation.report import CaseReport, Report, _code, _json, _number, _write_files
-from applied_ai.evaluation.schema import Id, _hash, _Model, _schema_error, _snapshot
+from kernvix.errors import ConfigError, IncompatibleError, SchemaError, _printable
+from kernvix.evaluation.compare import Comparison, compare
+from kernvix.evaluation.io import StrPath, _read
+from kernvix.evaluation.metrics import REVIEW_KINDS, State
+from kernvix.evaluation.report import CaseReport, Report, _code, _json, _number, _write_files
+from kernvix.evaluation.schema import Id, _hash, _Model, _schema_error, _snapshot
 
 GATES_VERSION = 2
 

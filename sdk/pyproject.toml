@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "applied-ai"
+name = "kernvix"
 version = "0.0.0"
 description = "Offline RAG evaluation and a small runtime for applied AI applications"
 readme = "README.md"
@@ -16,7 +16,7 @@ dependencies = ["pydantic>=2.9,<3"]
 serve = ["uvicorn>=0.30"]
 
 [project.scripts]
-applied-ai = "applied_ai.cli:main"
+kernvix = "kernvix.cli:main"
 
 [dependency-groups]
 dev = ["fastapi>=0.115", "mypy>=1.14", "pytest>=8", "ruff>=0.9", "uvicorn>=0.30"]
@@ -33,6 +33,9 @@ line-length = 100
 select = ["B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
 # Non-ASCII text is intentional test and fixture content.
 ignore = ["RUF001"]
+
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
 
 [tool.mypy]
 strict = true
