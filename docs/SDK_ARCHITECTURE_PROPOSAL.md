@@ -113,7 +113,7 @@ Neither developer nor any student should have to spend money to complete the sup
 | D2 | Evaluator is pure and file-based; calling an app is a separate `capture` step | Works with any stack; scoring saved results is reproducible | Two steps for live apps |
 | D3 | Pydantic only in core | Validates untrusted JSONL with precise errors; exports JSON Schema for non-Python producers | One compiled dependency (`pydantic-core`) |
 | D4 | `argparse`, not Typer/Rich | Four commands; keeps the base install minimal | More boilerplate, plainer output |
-| D5 | No FastAPI. Handwritten ASGI or optional Starlette, **decided in M3** | Weigh maintenance and correctness when there is code to judge | One decision still open |
+| D5 | No FastAPI. **Handwritten ASGI** (decided in M3) | Two routes, the lifespan messages and a body limit enforced while reading, which Starlette would not do for us. That is a small, stable part of the ASGI specification, tested against Uvicorn and a FastAPI mount; the `serve` extra stays Uvicorn alone | We own the adapter; more routes or streaming would reopen this |
 | D6 | Unknown fields are rejected in all schemas; free-form data goes in `metadata` | A typo such as `expected_evidnce` must not silently turn a check into "not applicable" | New fields need a schema version bump |
 | D7 | Six explicit outcome states, never `NaN` | Missing data must not look like success (§8.3) | More verbose reports |
 | D8 | No composite score | A single number hides a must-abstain failure behind good recall | Users read per-metric results |
@@ -212,7 +212,7 @@ Rules, enforced by a test: `evaluation` imports only the standard library, Pydan
 
 **Public:** names in `__all__` of `applied_ai`, `applied_ai.evaluation`, `applied_ai.providers`, `applied_ai.errors`, plus the CLI, its exit codes, the file schemas and the environment variables. Everything else may change.
 
-Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3). Implemented in M2: `compare`, `check_gates`, `load_gates`, `load_reviews`, `load_report` (§7.2, §8.4, §8.5).
+Unless marked **implemented (M0)**, the examples below are **proposed and do not run yet**. The domain is deliberately generic. Implemented in M0: `load_dataset`, `load_results`, `load_corpus`, `check_compatibility`, their models, `FakeProvider`, `SchemaError`. Implemented in M1: `evaluate`, `Report`, `Metric`, `Outcome`, `capture`, `save_results` (§7.1, §7.3). Implemented in M2: `compare`, `check_gates`, `load_gates`, `load_reviews`, `load_report` (§7.2, §8.4, §8.5). Implemented in M3: `App`, `Run`, `RunResult`, `Usage`, `current_run`, `HandlerTimeout`, `applied-ai run` and `doctor` (§7.4, §7.6, §7.8, §7.10).
 
 ### 7.1 Evaluate saved results
 
@@ -297,7 +297,7 @@ run = app.invoke({"attachment": None})
 print(run.run_id, run.output, run.latency_ms)
 ```
 
-`def` and `async def` handlers are both accepted (`invoke` / `ainvoke`). `http_timeout_s` applies only to HTTP requests; in-process calls are not timed out (§9.1).
+`def` and `async def` handlers are both accepted (`invoke` / `ainvoke`). `http_timeout_s` applies only to HTTP requests; in-process calls are not timed out (§9.1). Left out, it is resolved as in §7.10 and defaults to 30. Input and output pass through JSON on every path.
 
 ### 7.5 Offline provider (implemented, M0)
 
@@ -363,6 +363,8 @@ Precedence: arguments > environment > `applied-ai.toml` > defaults.
 | `APPLIED_AI_PROVIDER`, `APPLIED_AI_MODEL` | For apps that choose a provider from config |
 | `GROQ_API_KEY` | M4. Never logged or stored |
 | `PORT` | Set by the hosting platform |
+
+`applied-ai.toml` is read from the current folder and takes `port`, `timeout_s`, `log_level` and `log_format`; other keys are errors. The provider and key variables arrive with M4.
 
 No automatic `.env` loading: use the shell, `docker --env-file` or the platform. Validation errors must not echo values (Pydantic's `hide_input_in_errors`), and secrets are never printed by `doctor`.
 
@@ -570,13 +572,13 @@ Reports contain queries and answers. Retrieved text is included only with an exp
 | Response | `RunResult`: `run_id`, `output`, `latency_ms`, `usage` |
 | Run context | `current_run()` via `contextvars`; providers add usage to it |
 | Sync vs async | Over HTTP, `def` handlers run in a worker thread so they do not block the event loop |
-| Lifecycle | Optional `on_startup` / `on_shutdown`, run by ASGI lifespan. A host that only mounts the sub-app must call them itself (Starlette does not run mounted apps' lifespan) |
-| Timeouts | Enforced at the HTTP boundary (504). A thread running a sync handler **cannot be killed**, so its side effects may still happen; document this. `invoke()` does not enforce one; provider calls have their own |
+| Lifecycle | Optional `on_startup` / `on_shutdown`, run by ASGI lifespan and by one-shot `run`. `shutdown()` first waits, without a limit, for the App's outstanding handler work, so cleanup never runs under a live worker; work abandoned before it started is dropped, never run and not waited for; a worker that never returns needs forced termination. A host that only mounts the sub-app must call `startup()` / `shutdown()` itself (Starlette does not run mounted apps' lifespan) |
+| Timeouts | Enforced at the HTTP boundary (504 at the deadline; late results are dropped). A thread running a sync handler **cannot be killed**, so its side effects may still happen, and code that blocks the event loop cannot be interrupted; document this. `invoke()` does not enforce one; provider calls have their own |
 | Retries | None in the runtime (D9) |
 | Failures | HTTP errors return `{run_id, error: <category>}`; no tracebacks or exception text to clients |
 | Logging | Standard `logging`; nothing configured on import; JSON format in `run`. Fields: run ID, app version, outcome, latency, model, token usage. Payloads and answers are not logged by default |
 | Cost | Recorded only when a provider reports it. No built-in price table |
-| HTTP | `POST /invoke`, `GET /health`, which makes no model call. Request body size limit |
+| HTTP | `POST /invoke` (`application/json` only), `GET /health`, which makes no model call. Request body size limit, 1 MiB by default |
 | Auth | None in M3 (local). A public deployment needs endpoint protection (§10.3) |
 
 ### 9.2 Providers
@@ -621,7 +623,7 @@ To verify at M4, from official pages: that the free plan needs no payment method
 
 ### 10.2 Local and Docker
 
-`run` serves on `127.0.0.1` by default; containers bind `0.0.0.0` explicitly. A documented Dockerfile (owned by the user, not generated): slim Python 3.12 base, install the built wheel with `[serve]`, non-root user, `applied-ai run`. No secrets in the image; `.dockerignore` excludes `.env`.
+`run` serves on `127.0.0.1` by default; containers bind `0.0.0.0` explicitly. A documented Dockerfile ([examples/procurement/Dockerfile](../examples/procurement/Dockerfile), owned by the user, not generated): slim Python 3.12 base, install the built wheel with `[serve]`, non-root user, `applied-ai run`. No secrets in the image; `.dockerignore` excludes `.env`.
 
 ### 10.3 Cloud target (M4)
 
@@ -792,15 +794,15 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | **All four faults surface with evidence**; exit codes correct; teammate traces each finding to an input [plan] week 4 |
 | Excludes | Significance statistics, HTML |
 
-### M3 — Runtime and container (week 5)
+### M3 — Runtime and container (week 5) — implemented, awaiting review
 
 | | |
 |---|---|
 | Objective | The same function runs in process, locally and in Docker |
 | Scope | `App`, run context, ASGI, logging, config, `run`, `doctor`, Docker target, procurement workflow adapter, a second non-procurement `App` example [plan] §5.1 |
 | Depends on | M0; handler signature agreed |
-| Files | `runtime.py`, `_asgi.py`, `_logging.py`, `config.py`, `deployment/{__init__,docker}.py`, Dockerfile, `examples/procurement/app/`, `examples/standalone-eval/` |
-| Public APIs | `App`, `RunResult`, `current_run`, `ConfigError`, `HandlerTimeout` |
+| Files | `runtime.py`, `_asgi.py`, `_logging.py`, `_commands.py`, `config.py`, `examples/procurement/{service.py,Dockerfile}`, `examples/library-desk/`. No `deployment/` package yet: M3 needs a Dockerfile and a `doctor` check, so the `Target` protocol waits for M4 |
+| Public APIs | `App`, `Run`, `RunResult`, `Usage`, `current_run`, `ConfigError`, `HandlerTimeout` |
 | Tests | Sync and async; timeout; error mapping; no secrets in logs; mount test; container health |
 | Acceptance | The same input gives the same output offline and in a container |
 | Excludes | Cloud, auth, streaming |
@@ -873,7 +875,6 @@ Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebui
 
 | ID | Decision | Recommendation | Needed by |
 |---|---|---|---|
-| O5 | ASGI: handwritten or Starlette | Decide with M3 code | M3 |
 | O6 | Thresholds and who fixes them | Set before any candidate run | Week 2 [plan] |
 | O10 | Licence for `examples/` | Apache 2.0; unchanged until both owners agree | Before others reuse it |
 | O11 | Distribution and import name | Confirm before publishing | First publish |

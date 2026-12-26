@@ -4,6 +4,7 @@ Usage: python smoke_wheel.py DIST_DIR. Installing downloads Pydantic from the
 package index; the commands run afterwards need no network.
 """
 
+import os
 import subprocess
 import sys
 import tarfile
@@ -33,11 +34,12 @@ def main(dist: Path) -> None:
         scripts = environment / ("Scripts" if sys.platform == "win32" else "bin")
         python, cli = scripts / "python", scripts / "applied-ai"
 
-        def run(*command: object, expect: int = 0) -> str:
-            # Run outside the repository so only the installed package can be imported.
+        def run(*command: object, expect: int = 0, cwd: object = temporary) -> str:
+            # Only the installed package can be imported: the repository's src is not on a path.
             done = subprocess.run(
                 [str(part) for part in command],
-                cwd=temporary,
+                cwd=str(cwd),
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -73,6 +75,16 @@ def main(dist: Path) -> None:
         demo = run(python, ROOT / "examples" / "procurement" / "demo.py")
         assert "REQ-002: Missing required quote" in demo, demo
         run(python, "-c", "import applied_ai.providers, applied_ai.evaluation")
+        # M3: one call works without the serve extra, which this environment does not have.
+        run(cli, "doctor")
+        procurement = EXAMPLE.parent / "procurement"
+        one_shot = ("run", "service:app", "--input", "requests/missing-quote.json")
+        output = run(cli, *one_shot, cwd=procurement)
+        assert '"status": "Missing required quote"' in output, output
+        run(cli, "run", "service:app", "--port", "8000", expect=2, cwd=procurement)
+        desk = EXAMPLE.parent / "library-desk"
+        output = run(cli, "run", "desk:app", "--input", "question.json", cwd=desk)
+        assert "21 days" in output, output
     print(f"Wheel smoke test passed: {wheel.name}")
 
 

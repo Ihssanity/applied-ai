@@ -5,18 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "applied-ai"
 version = "0.0.0"
-description = "Standalone, offline RAG evaluation for applied AI applications"
+description = "Offline RAG evaluation and a small runtime for applied AI applications"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = ["pydantic>=2.9,<3"]
 
+[project.optional-dependencies]
+serve = ["uvicorn>=0.30"]
+
 [project.scripts]
 applied-ai = "applied_ai.cli:main"
 
 [dependency-groups]
-dev = ["mypy>=1.14", "pytest>=8", "ruff>=0.9"]
+dev = ["fastapi>=0.115", "mypy>=1.14", "pytest>=8", "ruff>=0.9", "uvicorn>=0.30"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

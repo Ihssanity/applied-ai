@@ -1,7 +1,7 @@
 """Command line interface.
 
-Exit codes: 0 success or every gate passed, 1 a gate failed (or standard output was
-closed early), 2 invalid input, usage or incompatible files.
+Exit codes: 0 success or every gate passed, 1 a gate, a handler or a doctor check failed (or
+standard output was closed early), 2 invalid input, usage, configuration or incompatible files.
 """
 
 import argparse
@@ -263,10 +263,48 @@ def _schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve_or_call(args: argparse.Namespace) -> int:
+    from applied_ai._commands import run
+
+    return run(args.target, input_path=args.input, host=args.host, port=args.port)
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    from applied_ai._commands import doctor
+
+    return doctor(args.target)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="applied-ai", description="Applied AI SDK")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
+
+    serve = commands.add_parser(
+        "run",
+        help="call an App once, or serve it over HTTP",
+        description="Import MODULE from the current folder and use the App named APP in it. "
+        "This runs your code.",
+        epilog="Exit codes: 0 done, 1 the handler failed, 2 invalid usage, input or configuration.",
+    )
+    serve.add_argument("target", metavar="MODULE:APP", help="for example service:app")
+    how = serve.add_mutually_exclusive_group()
+    how.add_argument("--input", metavar="FILE", help="call once with this JSON value; no server")
+    how.add_argument("--port", type=int, help="serve on this port (default: PORT, else 8000)")
+    serve.add_argument(
+        "--host", default="127.0.0.1", help="address to serve on (default: 127.0.0.1)"
+    )
+    serve.set_defaults(run=_serve_or_call)
+
+    doctor = commands.add_parser(
+        "doctor",
+        help="check the Python setup and configuration",
+        description="Check the installation and configuration. Offline; --target also asks "
+        "the local tool it names.",
+        epilog="Exit codes: 0 ready, 1 a tool is missing, 2 invalid configuration.",
+    )
+    doctor.add_argument("--target", choices=("docker",), help="also check this target")
+    doctor.set_defaults(run=_doctor)
 
     evaluation = commands.add_parser("eval", help="work with evaluation files")
     actions = evaluation.add_subparsers(metavar="ACTION", required=True)

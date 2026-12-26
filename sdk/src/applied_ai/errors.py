@@ -1,6 +1,6 @@
 """Exceptions raised by the SDK."""
 
-__all__ = ["AppliedAIError", "ConfigError", "IncompatibleError", "SchemaError"]
+__all__ = ["AppliedAIError", "ConfigError", "HandlerTimeout", "IncompatibleError", "SchemaError"]
 
 
 def _printable(text: str) -> str:
@@ -17,6 +17,10 @@ class ConfigError(AppliedAIError, ValueError):
 
     It stops the call; a failure inside your application is recorded per case instead.
     """
+
+
+class HandlerTimeout(AppliedAIError, TimeoutError):
+    """A handler overran the HTTP timeout. In-process calls are never timed out."""
 
 
 class IncompatibleError(AppliedAIError):

@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import sys
 import sysconfig
 from collections.abc import Callable
 from pathlib import Path
@@ -42,7 +43,15 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     def blocked(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("tests must not use the network")
 
-    monkeypatch.setattr(socket.socket, "connect", blocked)
+    connect = socket.socket.connect
+
+    def only_a_socket_pair(self: socket.socket, address: object) -> None:
+        # asyncio on Windows wakes itself through a loopback pair built with connect().
+        if sys._getframe(1).f_code.co_name not in ("socketpair", "_fallback_socketpair"):
+            blocked()
+        connect(self, address)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket.socket, "connect", only_a_socket_pair)
     monkeypatch.setattr(socket.socket, "connect_ex", blocked)
     monkeypatch.setattr(socket.socket, "sendto", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)

@@ -11,8 +11,10 @@ Requires Python 3.12 or later.
 - Capturing results from your own Python function.
 - `applied-ai eval check` and `applied-ai eval schema`.
 - `FakeProvider`, an offline stand-in for a model.
+- A small runtime: wrap one handler in `App` and call it in process, once from the command
+  line, over local HTTP or in a local container. `applied-ai run` and `applied-ai doctor`.
 
-Not implemented yet: the runtime, live providers and deployment.
+Not implemented yet: live providers, cloud deployment and authentication.
 
 ## Install and try it
 
@@ -442,6 +444,160 @@ print(report.metrics()["short_answer"].pass_rate)
 A metric gets copies, and is called only for cases with a successful result. If it raises, that
 case is an `error` for that metric and the run continues. `Outcome.from_bool` takes `True` or
 `False` only, so a string such as `"false"` cannot pass by accident.
+
+## Running a handler
+
+A handler is one ordinary function, `def` or `async def`, that takes one JSON-compatible value
+and returns one. Business rules stay in it; the SDK adds no policy of its own.
+
+```python
+from applied_ai import App
+
+
+def triage(request: dict) -> dict:
+    return {"status": "ready" if request.get("attachment") else "incomplete"}
+
+
+app = App(triage, name="triage", version="0.1.0")
+run = app.invoke({"attachment": None})
+print(run.run_id, run.output, run.latency_ms, run.usage)
+```
+
+Input and output pass through JSON on every path, so a tuple returns as a list, the handler gets
+a copy of the input, and anything JSON cannot hold is refused, including keys that only differ
+in Python, such as `1` and `"1"`. The same input therefore gives the
+same output in process, from the command line, over HTTP and in a container. Run IDs and timings
+differ.
+
+### In process
+
+- `invoke(value)` calls the handler now; its exceptions reach you unchanged. There is no timeout
+  and nothing is retried.
+- `await app.ainvoke(value)` does the same from async code; a plain function runs in a worker
+  thread.
+- Inside a running event loop, `invoke` still calls a plain function directly, which blocks the
+  loop. For an async handler it raises `ConfigError`: use `ainvoke`.
+- `current_run()` returns the run in progress, or None. It follows `await`, tasks and
+  `asyncio.to_thread`; a thread you start yourself needs `contextvars.copy_context()`.
+- A model call records what it reported with
+  `current_run().add_usage(input_tokens=..., output_tokens=..., cost_usd=..., model=...)`.
+  Nothing is estimated. `usage` is None when nothing was reported, and a total is None when any
+  call left that number out.
+- A negative or out-of-range number raises `ConfigError`, as does a report that would push a run
+  total out of range (tokens up to 2^63 - 1, cost up to the largest float). That total is then
+  None for the run.
+
+### From the command line
+
+Run these in `examples/procurement/`:
+
+```console
+applied-ai doctor
+applied-ai run service:app --input requests/missing-quote.json
+```
+
+```console
+python -m pip install "../../sdk[serve]"
+applied-ai run service:app --port 8000
+```
+
+`MODULE:APP` is imported from the current folder, which runs that code. `--input` makes one call
+and prints one JSON result on stdout; it needs no server package. Anything the handler prints goes
+to stderr. A handler failure exits 1 with its category and exception type, never its message.
+
+### Over HTTP
+
+```console
+curl -H "content-type: application/json" -d @requests/missing-quote.json http://127.0.0.1:8000/invoke
+curl http://127.0.0.1:8000/health
+```
+
+(In Windows PowerShell, use `curl.exe`.) `POST /invoke` takes the handler's input as the body and
+returns `run_id`, `output`, `latency_ms` and `usage`. `GET /health` returns `status` and the app's
+`version` without calling the handler. A failure returns only `run_id` and `error`:
+
+| Status | `error` |
+|---|---|
+| 400 | `invalid_json` (including duplicate keys, `NaN` and very deep nesting) |
+| 404, 405 | `not_found`, `method_not_allowed` |
+| 413 | `body_too_large` (1 MiB by default, checked while reading) |
+| 415 | `unsupported_media_type` (only `application/json`) |
+| 500 | `handler_error`, `invalid_output` |
+| 504 | `timeout` |
+
+- **A 504 is sent when the deadline passes**, and a result that arrives later is never returned or
+  logged as a success. An async handler is cancelled once, at its next `await`; its cleanup runs
+  on after the response.
+- **A 504 does not stop a plain function.** Python cannot kill its thread: it runs on, its side
+  effects still happen, and it holds a worker thread until it returns.
+- **A handler that has not started by the deadline never starts,** whether it was waiting for a
+  free thread or for the event loop. The same holds for a cancelled call, and shutdown does not
+  wait for either.
+- **Code that blocks the event loop cannot be timed out while it blocks.** An async handler that
+  never awaits holds up every request, health included, and gets its 504 only after it returns.
+- **There is no authentication.** The server listens on `127.0.0.1` unless `--host` says
+  otherwise. Do not expose it to a network. Only `application/json` is accepted, but that is a
+  content-type rule: it is not authentication, does not check the `Host` header and is no
+  guarantee against requests from a browser.
+
+### Shutting down
+
+`app.shutdown()`, which the server and `applied-ai run` call, first waits for this `App`'s handler
+work that is still running, including work a client already got a 504 for, and then calls
+`on_shutdown`. It waits for HTTP requests and for plain functions started by `ainvoke`, on the
+same event loop. It does not track `invoke`, or async calls you await yourself.
+
+There is no limit on that wait, because running the cleanup under a live handler is worse. If a
+handler never returns, `on_shutdown` is never called, and with the CLI server Ctrl+C and
+`SIGTERM` do not end the process. Only forced termination does (`SIGKILL`, ending the task, or
+`docker stop` after its 10-second grace period), and it runs no cleanup. Give outbound calls
+their own timeouts.
+
+### Inside another application
+
+```text
+api.mount("/ai", app.asgi())  # FastAPI or Starlette, which you install yourself
+```
+
+A mounted application's lifespan is not run for it. The host must `await app.startup()` and
+`await app.shutdown()` from its own if the `App` has hooks, or if work left after a 504 should be
+waited for.
+
+### Settings and logs
+
+Arguments, then environment variables, then `applied-ai.toml` in the current folder, then
+defaults. `.env` files are never read. Only the value that wins is checked, so `--port` or
+`App(http_timeout_s=)` makes a bad lower-priority value harmless. A mounted `app.asgi()` reads
+only the timeout. A file that is not valid TOML, or has an unknown key, is always an error.
+
+| Setting | Argument | Environment | `applied-ai.toml` | Default |
+|---|---|---|---|---|
+| Port | `--port` | `PORT` | `port` | 8000 |
+| HTTP timeout (seconds) | `App(http_timeout_s=)` | `APPLIED_AI_TIMEOUT_SECONDS` | `timeout_s` | 30 |
+| Log level | | `APPLIED_AI_LOG_LEVEL` | `log_level` | `info` |
+| Log format (`text`, `json`) | | `APPLIED_AI_LOG_FORMAT` | `log_format` | `text` |
+
+`applied-ai run` logs one line per call to stderr: run ID, app and version, outcome, latency,
+and model and token counts when reported. Payloads, answers, exception messages and request lines
+are not logged. Importing the SDK configures no logging, and `run` leaves an application's own
+logging setup alone.
+
+### In a container
+
+From the repository root:
+
+```console
+applied-ai doctor --target docker
+docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
+docker run --rm -p 127.0.0.1:8000:8000 applied-ai-procurement
+```
+
+The [Dockerfile](../examples/procurement/Dockerfile) builds the wheel, installs it with the
+`serve` extra on slim Python 3.12 and runs as a non-root user. The root `.dockerignore` is an
+allow list, so environment files and other local files never reach the build. Inside the
+container the server binds `0.0.0.0`; `-p 127.0.0.1:...` keeps it reachable from your machine
+only. `python .github/scripts/smoke_container.py applied-ai-procurement` checks health and both
+sample requests, then removes the container it started.
 
 ## Offline provider
 

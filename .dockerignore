@@ -1,0 +1,12 @@
+# An allow list: only what the image needs ever reaches the build.
+*
+!sdk/pyproject.toml
+!sdk/README.md
+!sdk/LICENSE
+!sdk/src
+!examples/procurement/demo.py
+!examples/procurement/service.py
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.env*

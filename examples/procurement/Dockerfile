@@ -1,0 +1,21 @@
+# Build from the repository root:
+#   docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
+# Run, published to this machine only:
+#   docker run --rm -p 127.0.0.1:8000:8000 applied-ai-procurement
+
+FROM python:3.12-slim AS wheel
+WORKDIR /src
+COPY sdk/ ./
+RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels .
+
+FROM python:3.12-slim
+COPY --from=wheel /wheels /tmp/wheels
+RUN pip install --no-cache-dir "$(echo /tmp/wheels/*.whl)[serve]" && rm -rf /tmp/wheels \
+    && useradd --system --uid 10001 --no-create-home app
+WORKDIR /app
+COPY examples/procurement/demo.py examples/procurement/service.py ./
+USER app
+ENV PORT=8000 PYTHONDONTWRITEBYTECODE=1
+EXPOSE 8000
+# 0.0.0.0 is inside the container; the host decides what to publish.
+CMD ["applied-ai", "run", "service:app", "--host", "0.0.0.0"]

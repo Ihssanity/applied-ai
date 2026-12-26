@@ -88,6 +88,7 @@ def test_errors_module_declares_its_public_names() -> None:
     assert errors.__all__ == [
         "AppliedAIError",
         "ConfigError",
+        "HandlerTimeout",
         "IncompatibleError",
         "SchemaError",
     ]

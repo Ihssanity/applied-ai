@@ -54,7 +54,7 @@ jobs:
       - run: uv build
         working-directory: sdk
       - run: uv venv "$RUNNER_TEMP/wheel"
-      - run: uv pip install --python "$RUNNER_TEMP/wheel" sdk/dist/*.whl pytest
+      - run: uv pip install --python "$RUNNER_TEMP/wheel" "$(echo sdk/dist/*.whl)[serve]" pytest fastapi
       - run: '"$RUNNER_TEMP/wheel/bin/pytest"'
         working-directory: sdk
         env:
@@ -70,6 +70,16 @@ jobs:
       - run: python -m pip install uv
       - run: uv run --isolated --resolution lowest-direct --python 3.12 pytest
         working-directory: sdk
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: docker build -f examples/procurement/Dockerfile -t applied-ai-procurement .
+      - run: python .github/scripts/smoke_container.py applied-ai-procurement
 
   docs:
     runs-on: ubuntu-latest
