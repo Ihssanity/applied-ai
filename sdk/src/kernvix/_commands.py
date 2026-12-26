@@ -17,7 +17,7 @@ from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
 
-from kernvix import _asgi, _logging
+from kernvix import __version__, _asgi, _logging
 from kernvix.config import Config, load_config
 from kernvix.errors import ConfigError, _printable
 from kernvix.runtime import MAX_BODY_BYTES, App, _InvalidOutput, _parse_json
@@ -37,7 +37,7 @@ def _load_app(target: str) -> App:
         raise ConfigError(f"cannot import {module_name}: it raised {kind}") from None
     app = getattr(module, attribute, None)
     if not isinstance(app, App):
-        raise ConfigError(f"{target} is not an kernvix App")
+        raise ConfigError(f"{target} is not a kernvix App")
     return app
 
 
@@ -142,7 +142,7 @@ def doctor(target: str | None) -> int:
     """0 everything needed is there, 1 a tool is missing, 2 the configuration is invalid."""
     status = 0
     print(f"python {platform.python_version()}: ok")
-    print(f"kernvix {version('kernvix')}, pydantic {version('pydantic')}: ok")
+    print(f"kernvix {__version__}, pydantic {version('pydantic')}: ok")
     try:
         config = load_config()
     except ConfigError as error:

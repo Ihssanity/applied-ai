@@ -11,7 +11,6 @@ import asyncio
 import inspect
 import json
 import logging
-import math
 import sys
 import threading
 import time
@@ -22,6 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import uuid4
 
+from kernvix._json import finite, unique_keys
 from kernvix.errors import ConfigError, HandlerTimeout
 
 __all__ = ["App", "Run", "RunResult", "Usage", "current_run"]
@@ -147,28 +147,14 @@ def current_run() -> Run | None:
     return _CURRENT.get()
 
 
-def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    value = dict(pairs)
-    if len(value) != len(pairs):
-        raise ValueError("duplicate key")
-    return value
-
-
-def _finite(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError("number out of range")
-    return value
-
-
 def _parse_json(data: bytes) -> Any:
     """Strict JSON from outside the process. Raises ValueError without quoting the input."""
     try:
         return json.loads(
             data.decode("utf-8"),
-            object_pairs_hook=_unique,
-            parse_float=_finite,
-            parse_constant=_finite,
+            object_pairs_hook=unique_keys,
+            parse_float=finite,
+            parse_constant=finite,
         )
     except (ValueError, RecursionError):
         raise ValueError("not a valid JSON value") from None
@@ -179,7 +165,7 @@ def _json_copy(value: Any) -> Any:
 
     Keys that differ in Python but not in JSON, such as 1 and "1", are refused.
     """
-    return json.loads(json.dumps(value, allow_nan=False), object_pairs_hook=_unique)
+    return json.loads(json.dumps(value, allow_nan=False), object_pairs_hook=unique_keys)
 
 
 class _InvalidOutput(ConfigError):

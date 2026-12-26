@@ -164,7 +164,8 @@ def test_unreadable_path(tmp_path: Path) -> None:
 
 
 def test_header_only_results_are_valid(write: Write) -> None:
-    assert load_results(write(RESULTS_HEADER)).results == []
+    loaded = load_results(write(RESULTS_HEADER))
+    assert (loaded.results, loaded.dataset) == ([], None)
 
 
 @pytest.mark.parametrize(

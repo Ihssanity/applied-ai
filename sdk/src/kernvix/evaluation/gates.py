@@ -13,7 +13,7 @@ from typing import Any, Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
-from kernvix.errors import ConfigError, IncompatibleError, SchemaError, _printable
+from kernvix.errors import ConfigError, IncompatibleError, SchemaError, _printable, _some
 from kernvix.evaluation.compare import Comparison, compare
 from kernvix.evaluation.io import StrPath, _read
 from kernvix.evaluation.metrics import REVIEW_KINDS, State
@@ -175,11 +175,6 @@ def _context_dict(context: tuple[str, int]) -> dict[str, Any]:
 
 def _context(report: Report) -> tuple[str, int]:
     return report.content_sha256(), report.k
-
-
-def _some(items: Sequence[str]) -> str:
-    shown = ", ".join(items[:5])
-    return shown if len(items) <= 5 else f"{shown} and {len(items) - 5} more"
 
 
 def check_gates(

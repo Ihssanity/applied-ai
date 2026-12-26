@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 __all__ = [
     "ConfigError",
     "DeploymentError",
@@ -17,6 +19,17 @@ __all__ = [
 def _printable(text: str) -> str:
     """Escape control and other non-printing characters before they reach a terminal."""
     return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
+
+
+def _some(items: Sequence[str]) -> str:
+    """The first five, and how many were left out."""
+    shown = ", ".join(items[:5])
+    return shown if len(items) <= 5 else f"{shown} and {len(items) - 5} more"
+
+
+def _is_secret(value: str) -> bool:
+    """Whether text can be a key or token: printable ASCII, no spaces, not empty."""
+    return bool(value) and value.isascii() and value.isprintable() and " " not in value
 
 
 class KernvixError(Exception):

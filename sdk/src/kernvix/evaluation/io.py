@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
+from kernvix._json import BadJson, finite, unique_keys
 from kernvix.errors import KernvixError, SchemaError, _printable
 from kernvix.evaluation.schema import (
     SCHEMA_VERSION,
@@ -27,24 +27,6 @@ from kernvix.evaluation.schema import (
 )
 
 type StrPath = str | os.PathLike[str]
-
-
-class _BadJson(ValueError):
-    pass
-
-
-def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    record = dict(pairs)
-    if len(record) != len(pairs):
-        raise _BadJson("an object repeats a key")
-    return record
-
-
-def _finite(token: str) -> float:
-    number = float(token)
-    if not math.isfinite(number):
-        raise _BadJson("NaN and infinite numbers are not allowed")
-    return number
 
 
 def _read(name: str) -> str:
@@ -66,13 +48,13 @@ def _read(name: str) -> str:
 def _parse_object(name: str, text: str, line: int | None) -> dict[str, object]:
     try:
         value = json.loads(
-            text, object_pairs_hook=_unique_keys, parse_constant=_finite, parse_float=_finite
+            text, object_pairs_hook=unique_keys, parse_constant=finite, parse_float=finite
         )
     except json.JSONDecodeError as error:
         where = line if line is not None else error.lineno
         reason = f"malformed JSON at column {error.colno}: {error.msg}"
         raise SchemaError(name, reason, line=where) from None
-    except _BadJson as error:
+    except BadJson as error:
         raise SchemaError(name, str(error), line=line) from None
     except (ValueError, RecursionError):
         raise SchemaError(name, "JSON is too large or too deeply nested", line=line) from None

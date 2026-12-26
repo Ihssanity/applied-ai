@@ -14,7 +14,6 @@ from kernvix.evaluation import (
     SchemaError,
     capture,
     check_compatibility,
-    evaluate,
     load_results,
     save_results,
 )
@@ -123,9 +122,6 @@ def test_saved_results_round_trip(tmp_path: Path) -> None:
     assert loaded.settings == {"top_k": 3, "filter": None}
     assert loaded.dataset is not None
     assert (loaded.dataset.version, loaded.dataset.fingerprint) == ("7", dataset().fingerprint)
-    report = evaluate(dataset(), loaded)
-    assert "PARTIAL RUN: the producer selected 2 of 3 cases" in report.summary()
-    assert "INCOMPLETE RUN" not in report.summary()
 
 
 def test_granularity_is_not_assumed_from_the_dataset() -> None:

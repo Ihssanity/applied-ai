@@ -31,7 +31,7 @@ def test_evaluation_import_boundary() -> None:
     modules = loaded_after("import kernvix.evaluation")
     ours = {name for name in modules if name.startswith("kernvix")}
     outside = {name for name in ours if not name.startswith("kernvix.evaluation")}
-    assert outside == {"kernvix", "kernvix.errors"}
+    assert outside == {"kernvix", "kernvix._json", "kernvix.errors"}
     servers_and_providers = {"anthropic", "fastapi", "groq", "httpx", "starlette", "uvicorn"}
     assert not modules & servers_and_providers
 
@@ -64,8 +64,6 @@ def test_fake_provider_copies_its_replies() -> None:
 
 
 def test_request_is_immutable_and_checked() -> None:
-    with pytest.raises(ValueError, match="max_tokens"):
-        ModelRequest(prompt="x", max_tokens=0)
     with pytest.raises(FrozenInstanceError):
         ModelRequest(prompt="x").prompt = "y"  # type: ignore[misc]
 

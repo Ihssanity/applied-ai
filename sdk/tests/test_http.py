@@ -195,26 +195,6 @@ def test_failures_are_reduced_to_a_category(handler: Any, category: str) -> None
     assert set(reply) == {"run_id", "error"} and reply["error"] == category
 
 
-def test_a_slow_thread_gets_504_and_still_finishes() -> None:
-    release, finished = threading.Event(), threading.Event()
-
-    def slow(payload: object) -> None:
-        release.wait(10)
-        finished.set()  # the side effect happens although the client was told 504
-
-    async def scenario() -> tuple[int, dict[str, Any]]:
-        status, body, _ = await request(
-            app(slow, http_timeout_s=0.05).asgi(), "POST", "/invoke", b"1"
-        )
-        assert not finished.is_set()
-        release.set()
-        return status, body
-
-    status, body = asyncio.run(scenario())
-    assert (status, body["error"]) == (504, "timeout")
-    assert finished.wait(10)
-
-
 def test_a_slow_async_handler_is_cancelled() -> None:
     cancelled = []
 

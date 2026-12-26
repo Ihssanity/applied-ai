@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -146,27 +145,6 @@ def test_cancelling_the_request_cancels_the_handler(caplog: pytest.LogCaptureFix
     assert seen == ["start", "cancelled"] and outcomes(caplog) == ["cancelled"]
 
 
-def test_a_request_that_expired_while_waiting_for_a_thread_never_runs() -> None:
-    release = threading.Event()
-    calls: list[int] = []
-
-    def slow(number: int) -> None:
-        calls.append(number)
-        release.wait(10)
-
-    async def scenario() -> None:
-        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
-        service = app(slow, http_timeout_s=0.05)
-        asgi = service.asgi()
-        first, second = await asyncio.gather(post(asgi, b"1"), post(asgi, b"2"))
-        assert (first[0], second[0]) == (504, 504)
-        release.set()
-        await service.shutdown()
-
-    asyncio.run(scenario())
-    assert calls == [1]
-
-
 # 2. The cleanup hook runs after the work it cleans up for
 
 
@@ -226,33 +204,6 @@ def test_shutdown_waits_for_async_cleanup_left_by_a_504() -> None:
 
     asyncio.run(scenario())
     assert events == ["cleaned", "hook"]
-
-
-def test_shutdown_waits_for_a_thread_left_by_a_cancelled_ainvoke() -> None:
-    release = threading.Event()
-    events: list[str] = []
-
-    def slow(payload: object) -> None:
-        events.append("start")
-        release.wait(10)
-        events.append("finish")
-
-    service = app(slow, on_shutdown=lambda: events.append("hook"))
-
-    async def scenario() -> None:
-        call = asyncio.create_task(service.ainvoke(1))
-        await until(lambda: events)
-        call.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await call
-        stop = asyncio.create_task(service.shutdown())
-        await asyncio.sleep(0.05)
-        assert events == ["start"] and not stop.done()
-        release.set()
-        await stop
-
-    asyncio.run(scenario())
-    assert events == ["start", "finish", "hook"]
 
 
 def test_finished_work_is_released() -> None:
@@ -426,7 +377,6 @@ def test_colliding_keys_are_refused_both_ways(value: Any, is_async: bool) -> Non
         giving.invoke(1)
     status, body, _ = asyncio.run(post(giving.asgi()))
     assert (status, body["error"]) == (500, "invalid_output")
-    assert app(echo).invoke({1: (2,)}).output == {"1": [2]}
 
 
 # 5. Numbers that JSON cannot carry

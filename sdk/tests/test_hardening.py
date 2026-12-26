@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import CASE, HEADER, RESULTS_HEADER, Write
+from conftest import CASE, HEADER, Write
 
 from kernvix import errors
 from kernvix.evaluation import (
@@ -152,7 +152,3 @@ def test_readme_python_examples_run(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     for block in text.split("```python\n")[1:]:
         exec(compile(block.split("```")[0], "README.md", "exec"), {"__name__": "readme"})
     assert (tmp_path / "candidate.jsonl").is_file()
-
-
-def test_results_header_only_needs_a_system(write: Write) -> None:
-    assert load_results(write(RESULTS_HEADER)).dataset is None

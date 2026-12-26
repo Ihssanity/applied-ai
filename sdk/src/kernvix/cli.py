@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from kernvix import __version__
-from kernvix.errors import KernvixError
+from kernvix.errors import KernvixError, _some
 
 _GATE_FAILED, _INVALID = 1, 2
 _SCHEMA_KINDS = ("dataset", "results", "corpus", "reviews")
@@ -27,11 +27,6 @@ _SCHEMA_KINDS = ("dataset", "results", "corpus", "reviews")
 _REPORTS = ("report.json", "report.md")
 _VERDICTS = ("comparison.json", "comparison.md", "gates.json", "gates.md")
 _MANIFEST = ".applied-ai-outputs.json"
-
-
-def _ids(ids: Sequence[str]) -> str:
-    shown = ", ".join(ids[:5])
-    return shown if len(ids) <= 5 else f"{shown} and {len(ids) - 5} more"
 
 
 def _check(args: argparse.Namespace) -> int:
@@ -66,11 +61,11 @@ def _check(args: argparse.Namespace) -> int:
     for problem in report.problems:
         print(f"{level}: {problem}", file=sys.stderr)
     if report.unknown_case_ids:
-        print(f"error: unknown case IDs: {_ids(report.unknown_case_ids)}", file=sys.stderr)
+        print(f"error: unknown case IDs: {_some(report.unknown_case_ids)}", file=sys.stderr)
     if report.missing_case_ids:
         count = len(report.missing_case_ids)
         print(
-            f"warning: {count} case(s) have no result: {_ids(report.missing_case_ids)}",
+            f"warning: {count} case(s) have no result: {_some(report.missing_case_ids)}",
             file=sys.stderr,
         )
     return _INVALID if report.status == "incompatible" else 0

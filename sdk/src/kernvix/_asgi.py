@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 from uuid import uuid4
 
-from kernvix.errors import ConfigError, HandlerTimeout
+from kernvix.errors import ConfigError, HandlerTimeout, _is_secret
 from kernvix.runtime import App, _InvalidOutput, _parse_json
 
 type Message = MutableMapping[str, Any]
@@ -54,7 +54,7 @@ def _token(variable: str | None) -> bytes | None:
     if variable is None:
         return None
     value = os.environ.get(variable, "")
-    if len(value) < 16 or not value.isascii() or not value.isprintable() or " " in value:
+    if len(value) < 16 or not _is_secret(value):
         raise ConfigError(f"{variable}: set it to a token of at least 16 characters, no spaces")
     return value.encode("ascii")
 

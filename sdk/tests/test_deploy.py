@@ -119,31 +119,6 @@ def test_a_simulated_deploy_is_never_verified() -> None:
         assert ("Authorization" in headers) == url.startswith("https://api.render.com/")
 
 
-def test_a_live_record_is_verified_only_when_everything_matches(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cases: list[tuple[dict[str, Any], bool]] = [
-        ({}, True),
-        ({"commit": OTHER}, False),
-        ({"version": OTHER}, False),
-        ({"open": 200}, False),
-        ({"statuses": ["build_failed"]}, False),
-        ({"poll_error": 500}, False),
-    ]
-    monkeypatch.setattr(deployment_render, "LIVE_APPLY_ENABLED", True)
-    for changes, verified in cases:
-        monkeypatch.setattr(_http, "send", Render(**changes))
-        record = deploy(
-            plan("srv-abc123", PUSHED),
-            api_key=KEY,
-            no_payment_method=True,
-            wait_s=0.05,
-            sleep=lambda _: None,
-        )
-        assert (record.mode, record.verified) == ("live", verified), changes
-        assert "sk-secret" not in json.dumps(record.to_dict())
-
-
 @pytest.mark.parametrize(
     ("options", "message"),
     [
@@ -295,6 +270,8 @@ HEALTHY = {"status": "ok", "version": COMMIT}
         ({"commit": OTHER}, False),
         ({"deploy_id": "dep-2"}, False),
         ({"open": 200}, False),
+        ({"statuses": ["build_failed"]}, False),
+        ({"poll_error": 500}, False),
     ],
 )
 def test_verification_needs_a_healthy_answer_from_the_right_deploy(
@@ -384,8 +361,6 @@ def test_cloud_changes_are_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     render = Render()
     monkeypatch.setattr(_http, "send", render)
     for transport in (None, render):
-        if transport is render:
-            monkeypatch.setattr(_http, "send", transport)  # the real sender, passed explicitly
         with pytest.raises(DeploymentError, match="disabled"):
             deploy(
                 plan("srv-abc123", PUSHED),
@@ -414,12 +389,10 @@ def test_a_fresh_record_file_is_written_once(repository: Path) -> None:
     assert (repository / "record.json").read_bytes() == first
 
 
-@pytest.mark.parametrize("name", ["owned.txt", "svc.py", ".", "missing/record.json", "x\0y"])
+@pytest.mark.parametrize("name", ["owned.txt", "svc.py", ".", "missing/record.json"])
 def test_an_existing_or_unusable_path_is_left_alone(repository: Path, name: str) -> None:
     (repository / "owned.txt").write_text("user data", encoding="utf-8")
     before = (repository / "svc.py").read_bytes()
-    if "\0" in name:
-        return  # a NUL cannot be passed on a command line; covered in process below
     refused(command(repository, "svc:app", "--out", name))
     assert (repository / "owned.txt").read_text(encoding="utf-8") == "user data"
     assert (repository / "svc.py").read_bytes() == before

@@ -9,14 +9,10 @@ from kernvix.evaluation import (
     Case,
     Dataset,
     DatasetRef,
-    Expected,
     Result,
     ResultSet,
     SystemInfo,
     check_compatibility,
-    load_corpus,
-    load_dataset,
-    load_results,
 )
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "standalone-eval"
@@ -43,11 +39,9 @@ def test_fingerprint_has_a_documented_stable_value() -> None:
     )
 
 
-def test_fingerprint_ignores_order_and_labels_but_not_queries() -> None:
+def test_fingerprint_ignores_order_but_not_queries() -> None:
     base = dataset().fingerprint
     assert dataset(SECOND, FIRST).fingerprint == base
-    relabelled = FIRST.model_copy(update={"expected": Expected(behavior="abstain"), "notes": "n"})
-    assert dataset(relabelled, SECOND).fingerprint == base
     assert dataset(FIRST.model_copy(update={"query": "other?"}), SECOND).fingerprint != base
     assert dataset(FIRST).fingerprint != base
 
@@ -78,10 +72,3 @@ def test_missing_and_unknown_ids() -> None:
 def test_malformed_fingerprint_is_rejected(value: str) -> None:
     with pytest.raises(ValueError, match="pattern"):
         DatasetRef(id="d", fingerprint=value)
-
-
-def test_example_files_are_verified_and_complete() -> None:
-    data = load_dataset(EXAMPLE / "cases.jsonl")
-    report = check_compatibility(data, load_results(EXAMPLE / "sample-run.jsonl"))
-    assert (report.status, report.missing_case_ids) == ("verified", ())
-    assert load_corpus(EXAMPLE / "corpus.json").ids

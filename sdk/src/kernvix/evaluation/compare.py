@@ -15,7 +15,6 @@ from kernvix.evaluation.metrics import REVIEW_KINDS, State
 from kernvix.evaluation.report import (
     CaseReport,
     Report,
-    Tally,
     _code,
     _json,
     _number,
@@ -359,7 +358,8 @@ def compare(baseline: Report, candidate: Report) -> Comparison:
         raise IncompatibleError(f"reports cannot be compared: {'; '.join(problems)}")
     scoring = baseline.scoring | candidate.scoring
     changes = []
-    for old, new in zip(baseline.cases, candidate.cases, strict=True):
+    pairs = list(zip(baseline.cases, candidate.cases, strict=True))
+    for old, new in pairs:
         before, after = _outcomes(old), _outcomes(new)
         for check in (*candidate.metric_versions, *REVIEW_KINDS):
             (was, was_score, was_detail), (now, score, detail) = before[check], after[check]
@@ -393,8 +393,7 @@ def compare(baseline: Report, candidate: Report) -> Comparison:
     metrics: dict[str, dict[str, Any]] = {}
     old_tallies, new_tallies = baseline.metrics(), candidate.metrics()
     for name in candidate.metric_versions:
-        old_tally: Tally = old_tallies[name]
-        new_tally: Tally = new_tallies[name]
+        old_tally, new_tally = old_tallies[name], new_tallies[name]
         direction = scoring[name][1] if name in scoring else None
         means = (old_tally.mean_score, new_tally.mean_score)
         verdict = None
@@ -423,7 +422,6 @@ def compare(baseline: Report, candidate: Report) -> Comparison:
         states = [o.state for o in case.outcomes.values() if o.state is not State.NOT_APPLICABLE]
         return bool(states) and all(state is State.PASS for state in states)
 
-    pairs = list(zip(baseline.cases, candidate.cases, strict=True))
     cases = {
         "missing": [new.case_id for _, new in pairs if new.observed is None],
         "system_error": [new.case_id for _, new in pairs if new.observed and new.observed["error"]],

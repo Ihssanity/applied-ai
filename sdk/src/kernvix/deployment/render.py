@@ -16,12 +16,12 @@ import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from kernvix import _http
-from kernvix.errors import ConfigError, DeploymentError
+from kernvix.errors import ConfigError, DeploymentError, _is_secret
 
 __all__ = ["DeploymentRecord", "LocalRevision", "deploy", "local_revision", "plan"]
 
@@ -229,7 +229,7 @@ def deploy(
             "render: live deployment is disabled until a live acceptance run is approved; "
             "nothing was sent"
         )
-    if not api_key or not api_key.isascii() or not api_key.isprintable() or " " in api_key:
+    if not _is_secret(api_key):
         raise ConfigError("RENDER_API_KEY: not set, or not a key")
     client = _Client(api_key, transport or _http.send)
     path = f"/services/{planned.service_id}"
@@ -291,12 +291,9 @@ def deploy(
         and observed.get("without_token_status") == 401
         and time.monotonic() < deadline
     )
-    return DeploymentRecord(
-        mode,
-        planned.service_id,
-        planned.intended_commit,
-        planned.local,
-        planned.requests,
+    return replace(
+        planned,
+        mode=mode,
         service_plan="free",
         payment_method=_ATTESTED,
         observed=observed,

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from collections.abc import Sequence
 
@@ -276,8 +274,7 @@ def _score(
 def _digest(results: ResultSet) -> str:
     content = results.model_dump(mode="json")
     content["results"].sort(key=lambda record: record["case_id"])
-    payload = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return _hash(content)
 
 
 def _corpus_differences(corpus: Corpus, cases: tuple[CaseReport, ...]) -> dict[str, object]:
