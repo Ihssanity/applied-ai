@@ -57,7 +57,7 @@ No deployment has been made from this code: the steps below are tested against s
 disables builds when a monthly allowance runs out. With one, overages are billed. If signing up
 or creating the service asks for a card, stop.
 
-One-time setup in the Render dashboard (the SDK never creates or deletes a service):
+One-time setup in the Render dashboard (the SDK never creates a service):
 
 1. New, Web Service, from your repository or a public repository URL.
 2. Language: Docker. Dockerfile path `examples/protected-qa/Dockerfile`, build context the
@@ -80,6 +80,10 @@ reads `RENDER_API_KEY` (an account key: keep it out of files and shell history),
 named commit, and marks the record verified only if that deploy is live, `/health` answers 200
 with status `ok` and that commit, and a call without a token gets 401. Render's API cannot show
 whether a card is on file, so that part is your statement, not a billing check.
+
+Rollback, cleanup, provider-failure diagnosis and their offline rehearsals
+(`rehearse_recovery.py`, `failing_provider.py`) are in
+[Operate and recover](../../sdk/docs/operations.md).
 
 ### Acceptance checklist, before enabling `--apply`
 

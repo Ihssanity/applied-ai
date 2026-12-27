@@ -1,4 +1,4 @@
-"""``kernvix run``, ``doctor`` and ``deploy up``."""
+"""``kernvix run``, ``doctor`` and ``deploy``."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import sys
 from collections.abc import Callable, Iterator
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any, Protocol
 from uuid import uuid4
 
 from kernvix import __version__, _asgi, _logging
@@ -173,20 +174,24 @@ def doctor(target: str | None) -> int:
 def _record_file(out: str | None) -> Iterator[Callable[[str], None]]:
     """A new file for the record, or nothing when ``out`` is None.
 
-    Only a file that did not exist is written, so no file, link or hard link is ever changed. It
-    is removed again if nothing gets written to it.
+    Only a file that did not exist is written, so no file, link or hard link is ever changed. No
+    folder on the way to it may be a symbolic link or a junction; one swapped in while this runs
+    is not guarded against. The file is removed again if nothing gets written to it.
     """
     if out is None:
         yield lambda body: None
         return
     target = Path(out)
     refusal = ConfigError(
-        _printable(f"--out {out}: must be a new file in an existing folder; nothing was changed")
+        _printable(
+            f"--out {out}: must be a new file in an existing folder, reached without a link; "
+            "nothing was changed"
+        )
     )
-    parent = target.parent
     try:
         # lexists first: Windows would create the target of a dangling link.
-        if parent.is_symlink() or os.path.isjunction(parent) or os.path.lexists(target):
+        above = target.absolute().parents  # keeps "..", so a link before it is still seen
+        if os.path.lexists(target) or any(p.is_symlink() or os.path.isjunction(p) for p in above):
             raise refusal
         handle = open(target, "x", encoding="utf-8", newline="\n")  # noqa: SIM115 - closed below
     except (OSError, ValueError):
@@ -235,20 +240,102 @@ def deploy_up(
         print("warning: uncommitted changes are not part of the commit", file=sys.stderr)
     if not record.local.on_remote_tracking_branch:
         print("warning: no remote-tracking branch contains the commit", file=sys.stderr)
+    return _report(
+        record,
+        out,
+        apply,
+        lambda: deployment.deploy(
+            record,
+            api_key=os.environ.get("RENDER_API_KEY", ""),
+            no_payment_method=no_payment_method,
+        ),
+        "deployed and verified",
+        "nothing is deployed",
+    )
+
+
+class _Record(Protocol):
+    @property
+    def verified(self) -> bool: ...
+
+    def to_dict(self) -> dict[str, Any]: ...
+
+
+def _report(
+    planned: _Record,
+    out: str | None,
+    apply: bool,
+    act: Callable[[], _Record],
+    done: str,
+    untouched: str,
+) -> int:
+    """Print and save the plan, or what applying it gave. 0 for a plan or a verified change."""
+    record = planned
     with _record_file(out) as write:  # reserved before anything is sent
         if apply:
-            record = deployment.deploy(
-                record,
-                api_key=os.environ.get("RENDER_API_KEY", ""),
-                no_payment_method=no_payment_method,
-            )
+            record = act()
         body = json.dumps(record.to_dict(), indent=2, allow_nan=False)
-        print(body)
+        try:
+            write(body)  # saved first: printing fails when stdout is closed
+        finally:
+            print(body)  # and still shown when saving fails
         if not apply:
-            print("DRY RUN: nothing was sent and nothing is deployed", file=sys.stderr)
+            print(f"DRY RUN: nothing was sent and {untouched}", file=sys.stderr)
         elif record.verified:
-            print("deployed and verified", file=sys.stderr)
+            print(done, file=sys.stderr)
         else:
             print("NOT VERIFIED: check the record and the Render dashboard", file=sys.stderr)
-        write(body)
     return 0 if not apply or record.verified else 1
+
+
+def deploy_rollback(
+    *,
+    service: str,
+    repository: str,
+    deploy_id: str,
+    commit: str,
+    apply: bool,
+    no_payment_method: bool,
+    out: str | None,
+) -> int:
+    from kernvix import deployment
+    from kernvix.deployment import _recovery
+
+    planned = _recovery.plan_rollback(service, repository, deploy_id, commit)
+    deployment.local_revision(commit)  # the commit must be one this clone knows
+    return _report(
+        planned,
+        out,
+        apply,
+        lambda: _recovery.rollback(
+            planned,
+            api_key=os.environ.get("RENDER_API_KEY", ""),
+            no_payment_method=no_payment_method,
+        ),
+        "rolled back and verified",
+        "nothing is rolled back",
+    )
+
+
+def deploy_down(
+    *,
+    service: str,
+    name: str,
+    repository: str,
+    confirm: str | None,
+    apply: bool,
+    out: str | None,
+) -> int:
+    from kernvix.deployment import _recovery
+
+    planned = _recovery.plan_down(service, name, repository)
+    return _report(
+        planned,
+        out,
+        apply,
+        lambda: _recovery.down(
+            planned, api_key=os.environ.get("RENDER_API_KEY", ""), confirm=confirm
+        ),
+        "deleted and verified as gone",
+        "nothing is deleted",
+    )

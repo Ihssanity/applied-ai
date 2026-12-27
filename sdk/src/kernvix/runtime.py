@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import sys
 import threading
 import time
@@ -29,6 +30,8 @@ __all__ = ["App", "Run", "RunResult", "Usage", "current_run"]
 MAX_BODY_BYTES = 1024 * 1024
 MAX_TOKENS = 2**63 - 1  # what a signed 64-bit reader of the JSON can hold
 _logger = logging.getLogger("kernvix.runtime")
+# A label given to add_usage is the caller's own; this only keeps free text out of a log line.
+_MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@-]{1,100}")
 # Importing configures nothing; without this, errors would reach stderr on their own.
 logging.getLogger("kernvix").addHandler(logging.NullHandler())
 
@@ -78,7 +81,19 @@ class Run:
         self.app_name = app_name
         self.app_version = app_version
         self._reports: list[Usage] = []
+        self._calls = 0  # provider calls under way: what they use is not known yet
+        self._labels: list[str] = []  # the model names a log may show
         self._lock = threading.Lock()
+
+    @contextmanager
+    def _call(self) -> Iterator[None]:
+        with self._lock:
+            self._calls += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._calls -= 1
 
     def add_usage(
         self,
@@ -92,7 +107,19 @@ class Run:
 
         A number, or a run total, that is negative or out of range raises ``ConfigError``. The
         report is kept with that number left out, so the total becomes unknown, not partial.
+        ``model`` is also written to the run's log: pass a name you trust, not provider text.
         """
+        self._record(model, model, input_tokens, output_tokens, cost_usd)
+
+    def _record(
+        self,
+        model: str | None,
+        label: str | None,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cost_usd: float | None = None,
+    ) -> None:
+        """``add_usage``, where the name to log can differ from the name reported."""
         if model is not None and not isinstance(model, str):
             raise ConfigError("model: must be text or None")
         numbers: dict[str, Any] = {
@@ -116,12 +143,17 @@ class Run:
                     numbers[name] = None
             models = () if model is None else (model,)
             self._reports.append(Usage(**numbers, models=models))
+            if label is not None:
+                self._labels.append(label)
         if refused:
             raise ConfigError(f"{refused[0]}: the value or the run total is out of range")
 
     @property
     def usage(self) -> Usage | None:
-        reports = list(self._reports)
+        with self._lock:
+            reports, under_way = list(self._reports), self._calls
+        if under_way:
+            reports.append(Usage())  # makes every total unknown
         if not reports:
             return None
 
@@ -194,6 +226,7 @@ class _Caller:
     def __init__(self, timeout_s: float | None) -> None:
         self.deadline = None if timeout_s is None else time.monotonic() + timeout_s
         self.gave_up: str | None = None  # "timeout" or "cancelled"
+        self.cancelled_handler = False  # an async handler that had started was cancelled
         self._started = False
         self._lock = threading.Lock()  # the handler starting and the caller leaving: one wins
 
@@ -349,7 +382,9 @@ class App:
     def _abandon(self, task: asyncio.Task[RunResult], caller: _Caller, why: str) -> None:
         # A started thread cannot be stopped, and cancelling its task would only lose track of
         # it. Work still queued for a thread is dropped, so shutdown does not wait for the queue.
-        if caller.give_up(why) or self._is_async:
+        unstarted = caller.give_up(why)
+        if unstarted or self._is_async:
+            caller.cancelled_handler = not unstarted  # the handler may undo the task's own count
             task.cancel()
 
     def _finished(self, task: asyncio.Task[RunResult]) -> None:
@@ -382,20 +417,38 @@ class App:
         run = Run(run_id or uuid4().hex, self.name, self.version)
         token = _CURRENT.set(run)
         started = time.perf_counter()
-        outcome, error_type = "ok", None
+        outcome, error_type, interrupted = "ok", None, False
+        # An async handler can swallow a cancellation; the task still counts the request.
+        task = asyncio.current_task() if self._is_async else None
+        cancels = 0 if task is None else task.cancelling()
         try:
             yield run, started
         except asyncio.CancelledError:
-            outcome = "cancelled"
+            outcome, interrupted = "cancelled", True
             raise
         except BaseException as error:
             outcome, error_type = "error", type(error).__name__
             raise
         finally:
             _CURRENT.reset(token)
+            if task is not None and task.cancelling() > cancels:
+                outcome, interrupted = "cancelled", True
+            interrupted = interrupted or (caller is not None and caller.cancelled_handler)
             # A run nobody got the result of is never logged as a success.
             outcome = (caller and caller.check()) or outcome
-            usage = run.usage or Usage()
+            reported = run.usage
+            usage = reported or Usage()
+            # A cancelled handler may have had a call under way that never reported.
+            tokens = (None, None) if interrupted else (usage.input_tokens, usage.output_tokens)
+            if interrupted:
+                state = "incomplete"
+            elif reported is None:
+                state = "not_reported"
+            else:
+                state = "incomplete" if None in tokens else "complete"
+            models = dict.fromkeys(
+                m if _MODEL_NAME.fullmatch(m) else "unrecognized" for m in run._labels
+            )
             # Identifiers and numbers only: never the payload, the output or an error message.
             levels = {"ok": logging.INFO, "cancelled": logging.WARNING, "timeout": logging.WARNING}
             _logger.log(
@@ -408,9 +461,10 @@ class App:
                     "outcome": outcome,
                     "error_type": error_type,
                     "latency_ms": round((time.perf_counter() - started) * 1000, 3),
-                    "models": ",".join(usage.models) or None,
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cost_usd": usage.cost_usd,
+                    "models": ",".join(models) or None,
+                    "usage": state,  # about the token counts; a cost is often never reported
+                    "input_tokens": tokens[0],
+                    "output_tokens": tokens[1],
+                    "cost_usd": None if interrupted else usage.cost_usd,
                 },
             )

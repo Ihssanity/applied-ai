@@ -118,6 +118,19 @@ def main(dist: Path) -> None:
         output = run(cli, "run", "qa_service:app", "--input", "request.json", cwd=protected)
         assert "offline fake provider" in output, output
         run(cli, "deploy", "up", "--help")
+        # M5: duplicates, a diagnosable failure, and recovery without a request.
+        output = run(python, "events.py", cwd=procurement)
+        assert "with an inbox: notices sent after one retry: 1" in output, output
+        failing = ("run", "failing_provider:app", "--input", "request.json")
+        run(cli, *failing, expect=1, cwd=protected)
+        output = run(python, "rehearse_recovery.py", "rehearsal", cwd=protected)
+        assert "rollback: simulated succeeded, verified=False" in output, output
+        target = ("--service", "srv-abc123", "--repo", "https://github.com/example/demo")
+        output = run(cli, "deploy", "down", *target, "--name", "demo")
+        assert '"mode": "dry-run"' in output, output
+        confirmed = ("--name", "demo", "--confirm", "srv-abc123", "--apply")
+        run(cli, "deploy", "down", *target, *confirmed, expect=2)
+        run(cli, "deploy", "rollback", "--help")
         if shutil.which("git"):  # the dry run names a commit
             identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
             for arguments in (("init", "-q"), ("add", "."), ("commit", "-qm", "examples")):

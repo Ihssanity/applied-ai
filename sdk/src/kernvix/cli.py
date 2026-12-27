@@ -285,6 +285,33 @@ def _deploy_up(args: argparse.Namespace) -> int:
     )
 
 
+def _deploy_rollback(args: argparse.Namespace) -> int:
+    from kernvix._commands import deploy_rollback
+
+    return deploy_rollback(
+        service=args.service,
+        repository=args.repo,
+        deploy_id=args.deploy,
+        commit=args.commit,
+        apply=args.apply,
+        no_payment_method=args.no_payment_method,
+        out=args.out,
+    )
+
+
+def _deploy_down(args: argparse.Namespace) -> int:
+    from kernvix._commands import deploy_down
+
+    return deploy_down(
+        service=args.service,
+        name=args.name,
+        repository=args.repo,
+        confirm=args.confirm,
+        apply=args.apply,
+        out=args.out,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kernvix", description="Kernvix SDK")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -341,6 +368,49 @@ def _parser() -> argparse.ArgumentParser:
     )
     up.add_argument("--out", metavar="FILE", help="also write the record here")
     up.set_defaults(run=_deploy_up)
+
+    back = steps.add_parser(
+        "rollback",
+        help="roll a free Render service back to an earlier deploy (dry run unless --apply)",
+        description="Print what rolling one service back would send. Nothing is sent without "
+        "--apply.",
+        epilog="Exit codes: 0 dry run or verified rollback, 1 not verified, 2 refused or invalid.",
+    )
+    back.add_argument("--service", metavar="ID", required=True, help="the Render service ID")
+    back.add_argument("--repo", metavar="URL", required=True, help="the repository it must use")
+    back.add_argument("--deploy", metavar="ID", required=True, help="the earlier deploy, dep-...")
+    back.add_argument("--commit", metavar="SHA", required=True, help="that deploy's full commit")
+    back.add_argument(
+        "--apply",
+        action="store_true",
+        help="send the requests (disabled until a live acceptance run is approved)",
+    )
+    back.add_argument(
+        "--no-payment-method",
+        action="store_true",
+        help="state that the Render workspace has no payment method on file (needed to --apply)",
+    )
+    back.add_argument("--out", metavar="FILE", help="also write the record here")
+    back.set_defaults(run=_deploy_rollback)
+
+    down = steps.add_parser(
+        "down",
+        help="delete one free Render service (dry run unless --apply)",
+        description="Print what deleting one named service would send and remove. Nothing is "
+        "sent without --apply.",
+        epilog="Exit codes: 0 dry run or verified deletion, 1 not verified, 2 refused or invalid.",
+    )
+    down.add_argument("--service", metavar="ID", required=True, help="the Render service ID")
+    down.add_argument("--name", metavar="NAME", required=True, help="the name it must have")
+    down.add_argument("--repo", metavar="URL", required=True, help="the repository it must use")
+    down.add_argument("--confirm", metavar="ID", help="the service ID again (needed to --apply)")
+    down.add_argument(
+        "--apply",
+        action="store_true",
+        help="send the requests (disabled until a live acceptance run is approved)",
+    )
+    down.add_argument("--out", metavar="FILE", help="also write the record here")
+    down.set_defaults(run=_deploy_down)
 
     evaluation = commands.add_parser("eval", help="work with evaluation files")
     actions = evaluation.add_subparsers(metavar="ACTION", required=True)

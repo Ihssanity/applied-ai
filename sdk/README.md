@@ -15,7 +15,8 @@ The Python SDK of this repository. Requires Python 3.12 or later.
   line, over local HTTP or in a local container. `kernvix run` and `kernvix doctor`.
 - Optional bearer-token protection for `POST /invoke`.
 - Tested against stand-ins only, not yet against the real services: `GroqProvider` and
-  `kernvix deploy up` for an existing free Render service.
+  `kernvix deploy up`, `rollback` and `down` for an existing free Render service. See
+  [Operate and recover](docs/operations.md).
 
 No model has been called and nothing has been deployed by this project.
 
@@ -647,7 +648,9 @@ method: see the [protected example](../examples/protected-qa/README.md).
 no network or account. **`--apply` is switched off** until a live acceptance run is approved; the
 code behind it is tested with a stand-in only. `--out` writes a new file and never replaces one. The
 [protected example](../examples/protected-qa/README.md) has the setup, the conditions and the
-limits. The SDK never creates, resizes, rolls back or deletes a service.
+limits. The SDK never creates or resizes a service. `deploy rollback` and `deploy down` can act on
+one named free service; see [Operate and recover](docs/operations.md). Their `--apply` is switched
+off too.
 
 ## Develop
 

@@ -1,6 +1,6 @@
 # SDK architecture proposal
 
-Status: direction approved with amendments (2026-12-25). **Implemented: M0–M3; M4 implemented offline, real acceptance pending** (§14); later milestones are still proposals.
+Status: direction approved with amendments (2026-12-25). **Implemented: M0–M3; M4 and M5 implemented offline, real acceptance pending** (§14); later milestones are still proposals.
 Branch: `feature/sdk-foundation`. §2 describes the repository as it was at `1e42846`, before M0.
 
 Every requirement or choice below is marked where the difference matters:
@@ -672,7 +672,13 @@ Implemented against stand-ins (`kernvix deploy up`); no request has reached Rend
 - Protection is a shared bearer token checked before the body is read (`examples/protected-qa/`).
 - Deploy from the repository with its Dockerfile; no image registry.
 
-Open for M5: rollback, `deploy down` and its confirmation.
+Added in M5, against stand-ins only ([operations](../sdk/docs/operations.md) records the sources, read 2026-12-27, and the assumptions):
+
+- `deploy rollback` names the service, repository, earlier deploy and its commit. It requires a free, active web service with auto-deploy off (Render's pages disagree on whether an API rollback turns it off) and a `deactivated` target.
+- Recovery is the named commit live and healthy, with 401 without a token. Redeploying the commit is a separate command the user runs; the SDK never substitutes it.
+- `deploy down` deletes one named free service after `--confirm`, and succeeds only on 204 followed by 404 or 410.
+- One `LIVE_APPLY_ENABLED` switch keeps `up`, `rollback` and `down` from sending anything.
+- Run logs say whether token totals are complete; failed provider calls are logged with the run ID.
 
 Verify that the account and the CI used stay within zero cost (§3.1). Docker Engine is free; Docker Desktop's licence terms depend on the organization.
 
@@ -851,14 +857,14 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | A second person deploys from the instructions and uses the URL; no secret in image, log or output |
 | Excludes | Second cloud, infrastructure provisioning |
 
-### M5 — Operate and recover (week 7)
+### M5 — Operate and recover (week 7) — offline implemented; real acceptance pending
 
 | | |
 |---|---|
 | Objective | Failures are traceable and reversible |
 | Scope | Usage logging, `deploy rollback` and `down`, failure documentation, duplicate-event example |
 | Depends on | M4; procurement app for the duplicate-event rehearsal |
-| Files | `deployment/render.py`, `runtime.py`, `sdk/docs/`, `examples/procurement/` |
+| Files | `deployment/{render,_recovery}.py`, `runtime.py`, `providers/groq.py`, `sdk/docs/`, `examples/procurement/events.py`, `examples/protected-qa/` |
 | Public APIs | CLI subcommands only |
 | Tests | Provider timeout; duplicate event; live rollback and cleanup, recorded |
 | Acceptance | The prior version answers after rollback; cleanup leaves no service behind; nothing was billed |
