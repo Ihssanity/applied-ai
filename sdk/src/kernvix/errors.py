@@ -42,6 +42,18 @@ class ConfigError(KernvixError, ValueError):
     It stops the call; a failure inside your application is recorded per case instead.
     """
 
+    _sdk_message: str | None = None  # set by _setting_error only
+
+
+def _setting_error(message: str) -> ConfigError:
+    """A ConfigError with the SDK's own fixed text, which the CLI may show after an import.
+
+    Never put a value into ``message``. What an application raises itself is not shown.
+    """
+    error = ConfigError(message)
+    error._sdk_message = message
+    return error
+
 
 class HandlerTimeout(KernvixError, TimeoutError):
     """A handler overran the HTTP timeout. In-process calls are never timed out."""

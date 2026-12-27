@@ -708,7 +708,7 @@ Verify that the account and the CI used stay within zero cost (§3.1). Docker En
 | GitHub Actions | CI | Already in use | — | **Keep** |
 | Rust, PyO3, maturin | week 11 | §11.4 | — | **Prototype only** |
 
-Base install: `pip install kernvix`. Extras appear with their milestones; M0 defines none.
+Base install (after publication; not published yet): `pip install kernvix`. Extras appear with their milestones; M0 defines none.
 
 ### 11.2 Python 3.10 versus 3.12
 
@@ -870,7 +870,7 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | The prior version answers after rollback; cleanup leaves no service behind; nothing was billed |
 | Excludes | Idempotency framework, alerting |
 
-### M6 — Independent use and release candidate (weeks 8–9)
+### M6 — Independent use and release candidate (weeks 8–9) — offline implemented; independent acceptance, CI run and live checks pending
 
 | | |
 |---|---|

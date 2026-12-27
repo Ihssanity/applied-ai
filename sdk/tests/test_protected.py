@@ -138,9 +138,9 @@ def test_the_example_works_offline_and_calls_the_model_only_when_authorised(
 def test_the_example_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ConfigError, match="QA_TOKEN"):
         load_example(monkeypatch).app.asgi()
-    with pytest.raises(ConfigError, match="model"):
+    with pytest.raises(ConfigError, match="GROQ_MODEL"):
         load_example(monkeypatch, QA_PROVIDER="groq", GROQ_API_KEY="fake")
-    with pytest.raises(ConfigError, match="api_key"):
+    with pytest.raises(ConfigError, match="GROQ_API_KEY"):
         load_example(monkeypatch, QA_PROVIDER="groq", GROQ_MODEL="m")
     with pytest.raises(ConfigError, match="QA_PROVIDER"):
         load_example(monkeypatch, QA_PROVIDER="other")

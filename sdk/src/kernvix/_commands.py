@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import importlib
 import importlib.util
@@ -31,12 +32,21 @@ def _load_app(target: str) -> App:
     sys.path.insert(0, os.getcwd())  # an installed script does not look in the current folder
     try:
         module = importlib.import_module(module_name)
-    except ModuleNotFoundError as error:
-        raise ConfigError(f"cannot import {module_name}: no module named {error.name}") from None
-    except Exception as error:
-        kind = type(error).__name__
-        raise ConfigError(f"cannot import {module_name}: it raised {kind}") from None
-    app = getattr(module, attribute, None)
+        app = getattr(module, attribute, None)  # a module __getattr__ is application code too
+    except KeyboardInterrupt:
+        raise KeyboardInterrupt from None  # still an interrupt, without what it was given
+    except BaseException as error:
+        # An application's messages, and the names it imports, can hold its secrets. Only the
+        # SDK's own fixed text and parts of the module the user typed are repeated.
+        reason = f"it raised {type(error).__name__}"
+        if isinstance(error, ConfigError) and error._sdk_message:
+            reason = error._sdk_message
+        elif isinstance(error, ModuleNotFoundError) and error.name:
+            if f"{module_name}.".startswith(f"{error.name}."):
+                reason = f"no module named {error.name}"
+            else:
+                reason += " (a module it imports is not installed)"
+        raise ConfigError(f"cannot import {module_name}: {reason}") from None
     if not isinstance(app, App):
         raise ConfigError(f"{target} is not a kernvix App")
     return app
@@ -44,7 +54,7 @@ def _load_app(target: str) -> App:
 
 def _once(app: App, path: str) -> int:
     try:
-        payload = _parse_json(Path(path).read_bytes())
+        payload = _parse_json(Path(path).read_bytes().removeprefix(codecs.BOM_UTF8))
     except (OSError, ValueError):
         raise ConfigError(f"--input {path}: cannot be read as one JSON value") from None
     run_id = uuid4().hex
@@ -77,7 +87,10 @@ def _serve(app: App, config: Config, host: str) -> int:
     try:
         import uvicorn
     except ImportError:
-        raise ConfigError("serving needs the serve extra: pip install 'kernvix[serve]'") from None
+        raise ConfigError(
+            "serving needs the serve extra: install your wheel or source folder again with "
+            "[serve], such as pip install './sdk[serve]'"
+        ) from None
     where = f"http://{host}:{config.port}"
     asgi = _asgi.asgi_app(app, timeout_s=config.timeout_s, max_body_bytes=MAX_BODY_BYTES)
     startup_failed = False

@@ -1,23 +1,38 @@
-"""Check the built wheel and sdist, then install the wheel in a fresh environment.
+"""Check the built wheel and sdist, then install them in fresh environments.
 
-Usage: python smoke_wheel.py DIST_DIR. Installing downloads Pydantic from the
-package index; the commands run afterwards need no network.
+Usage: python smoke_wheel.py [--check] DIST_DIR. DIST_DIR must hold the one wheel and the one
+sdist of the version in sdk/pyproject.toml, and optionally their SHA256SUMS; anything else is
+refused. With --check, SHA256SUMS is required and nothing is installed.
+
+Otherwise the wheel is installed without and with the serve extra, and the sdist once.
+Installing downloads dependencies from the package index. Every command gets the environment
+without model providers, keys or settings, and uses no network beyond this machine.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import tomllib
+import urllib.request
 import venv
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED = {"kernvix/py.typed", "kernvix/cli.py"}
+# Inherited settings that could reach a real provider, or import something not under test.
+DROPPED_PREFIXES = ("KERNVIX_", "QA_", "GROQ_", "RENDER_")
+DROPPED_SUFFIXES = ("_API_KEY", "_TOKEN")
+DROPPED = ("PORT", "PYTHONPATH", "PYTHONHOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 # What an installed copy must say about itself, checked inside the fresh environment.
 INSTALLED = """
 import importlib.util, sys
@@ -33,11 +48,99 @@ assert scripts == [("kernvix", "kernvix.cli:main")], scripts
 assert Path(kernvix.__file__).is_relative_to(Path(sys.prefix))
 assert importlib.util.find_spec("applied_ai") is None
 assert importlib.util.find_spec("uvicorn") is None
+assert found.metadata["Requires-Python"] == ">=3.12"
+assert found.metadata["License-Expression"] == "Apache-2.0"
+needs = sorted(found.requires or ())
+assert [need.partition(";")[0].strip() for need in needs] == ["pydantic<3,>=2.9", "uvicorn>=0.30"]
+assert 'extra == "serve"' in needs[1] and ";" not in needs[0], needs
 """
 
 
+def environment() -> dict[str, str]:
+    """This process's environment for a command under test: platform and pip settings stay."""
+    kept = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.upper().startswith(DROPPED_PREFIXES)
+        and not name.upper().endswith(DROPPED_SUFFIXES)
+        and name.upper() not in DROPPED
+    }
+    return kept | {"QA_PROVIDER": "fake", "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def artifacts(dist: Path, *, need_sums: bool = False) -> tuple[Path, Path]:
+    """The wheel and the sdist, after checking that they are all there is to release."""
+    project = tomllib.loads((ROOT / "sdk" / "pyproject.toml").read_text(encoding="utf-8"))
+    version = project["project"]["version"]
+    stem = f"kernvix-{version}"
+    names = {f"{stem}-py3-none-any.whl", f"{stem}.tar.gz"}
+    found = {path.name for path in dist.iterdir()}
+    assert found - {"SHA256SUMS"} == names, f"need exactly {sorted(names)}, found {sorted(found)}"
+    wheel = (dist / f"{stem}-py3-none-any.whl").resolve()
+    sdist = (dist / f"{stem}.tar.gz").resolve()
+    with zipfile.ZipFile(wheel) as archive:
+        from_wheel = archive.read(f"{stem}.dist-info/METADATA")
+    with tarfile.open(sdist) as source:
+        member = source.extractfile(f"{stem}/PKG-INFO")
+        assert member is not None, "sdist has no PKG-INFO"
+        from_sdist = member.read()
+    for raw in (from_wheel, from_sdist):
+        metadata = BytesParser().parsebytes(raw)
+        said = (metadata["Name"], metadata["Version"], metadata["Requires-Python"])
+        assert said == ("kernvix", version, ">=3.12"), f"unexpected metadata: {said}"
+    sums = dist / "SHA256SUMS"
+    assert sums.is_file() or not need_sums, "SHA256SUMS is missing"
+    if sums.is_file():
+        digests = [
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in (wheel, sdist)
+        ]
+        listed = sums.read_text(encoding="ascii").splitlines()
+        assert sorted(listed) == sorted(digests), "SHA256SUMS does not match the two files"
+    return wheel, sdist
+
+
+def fresh(folder: Path) -> tuple[Path, Path]:
+    """A new environment: its python and where its kernvix command will be."""
+    venv.create(folder, with_pip=True)
+    scripts = folder / ("Scripts" if sys.platform == "win32" else "bin")
+    return scripts / "python", scripts / "kernvix"
+
+
+def serve(cli: Path, example: Path) -> None:
+    """Start the procurement App on a free port, ask it twice and stop it."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    body = (example / "requests" / "missing-quote.json").read_bytes()
+    headers = {"Content-Type": "application/json"}
+    server = subprocess.Popen(
+        [str(cli), "run", "service:app", "--port", str(port)],
+        cwd=example,
+        env=environment(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        url = f"http://127.0.0.1:{port}"
+        for attempt in range(150):
+            try:
+                health = opener.open(f"{url}/health", timeout=5).read()
+                break
+            except OSError:
+                assert server.poll() is None and attempt < 149, "the server did not answer"
+                time.sleep(0.2)
+        assert b'"ok"' in health, health
+        request = urllib.request.Request(f"{url}/invoke", body, headers)
+        answer = opener.open(request, timeout=10).read()
+        assert b"Missing required quote" in answer, answer
+    finally:
+        server.kill()
+        server.wait(timeout=30)
+
+
 def main(dist: Path) -> None:
-    wheel, sdist = next(dist.glob("*.whl")).resolve(), next(dist.glob("*.tar.gz")).resolve()
+    wheel, sdist = artifacts(dist)
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     assert set(names) >= REQUIRED, f"wheel is missing {REQUIRED - set(names)}"
@@ -50,17 +153,14 @@ def main(dist: Path) -> None:
         # Every command runs outside the repository, on a copy of the examples.
         example = Path(temporary) / "examples" / "standalone-eval"
         shutil.copytree(ROOT / "examples", example.parent)
-        environment = Path(temporary) / "venv"
-        venv.create(environment, with_pip=True)
-        scripts = environment / ("Scripts" if sys.platform == "win32" else "bin")
-        python, cli = scripts / "python", scripts / "kernvix"
+        python, cli = fresh(Path(temporary) / "venv")
 
         def run(*command: object, expect: int = 0, cwd: object = temporary) -> str:
             # Only the installed package can be imported: the repository's src is not on a path.
             done = subprocess.run(
                 [str(part) for part in command],
                 cwd=str(cwd),
-                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+                env=environment(),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -137,8 +237,23 @@ def main(dist: Path) -> None:
                 run("git", *identity, *arguments, cwd=protected)
             output = run(cli, "deploy", "up", "qa_service:app", cwd=protected)
             assert '"mode": "dry-run"' in output, output
-    print(f"Wheel smoke test passed: {wheel.name}")
+
+        served_python, served_cli = fresh(Path(temporary) / "served")
+        run(served_python, "-m", "pip", "install", "--quiet", f"{wheel}[serve]")
+        run(served_cli, "doctor")
+        serve(served_cli, procurement)
+        # A protected App does not start without its token.
+        run(served_cli, "run", "qa_service:app", "--port", "8000", expect=2, cwd=protected)
+
+        source_python, source_cli = fresh(Path(temporary) / "from-sdist")
+        run(source_python, "-m", "pip", "install", "--quiet", sdist)
+        assert run(source_cli, "--version") == run(cli, "--version")
+        run(source_cli, "eval", "check", cases, results, "--corpus", example / "corpus.json")
+    print(f"Artifact smoke test passed: {wheel.name}, {sdist.name}")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if sys.argv[1] == "--check":
+        print("Checked:", *(path.name for path in artifacts(Path(sys.argv[2]), need_sums=True)))
+    else:
+        main(Path(sys.argv[1]))

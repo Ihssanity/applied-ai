@@ -135,7 +135,7 @@ def test_serving_without_the_extra_exits_2_but_one_shot_works(
     monkeypatch.setitem(sys.modules, "uvicorn", None)  # as if it were not installed
     monkeypatch.delitem(sys.modules, "scratch", raising=False)
     assert main(["run", "scratch:app", "--port", "8123"]) == 2
-    assert "kernvix[serve]" in capsys.readouterr().err
+    assert "[serve]" in capsys.readouterr().err
     assert main(["run", "scratch:app", "--input", str(path)]) == 0
 
 

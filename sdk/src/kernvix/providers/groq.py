@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 from kernvix import _http
-from kernvix.errors import ConfigError, ProviderError, ProviderTimeout, _is_secret
+from kernvix.errors import ProviderError, ProviderTimeout, _is_secret, _setting_error
 from kernvix.providers import ModelRequest, ModelResponse
 from kernvix.runtime import MAX_TOKENS, current_run
 
@@ -86,11 +86,11 @@ class GroqProvider:
         transport: _http.Transport | None = None,
     ) -> None:
         if not isinstance(model, str) or not model.strip() or not model.isprintable():
-            raise ConfigError("model: must name a Groq model")
+            raise _setting_error("model: must name a Groq model")
         if not (isinstance(api_key, str) and _is_secret(api_key)):
-            raise ConfigError("api_key: must be a non-empty key without spaces")
+            raise _setting_error("api_key: must be a non-empty key without spaces")
         if not (type(timeout_s) in (int, float) and 0 < timeout_s <= 600):
-            raise ConfigError("timeout_s: must be a number of seconds above 0 and at most 600")
+            raise _setting_error("timeout_s: must be a number of seconds above 0 and at most 600")
         self._model = model
         self._api_key = api_key
         self._timeout_s = float(timeout_s)

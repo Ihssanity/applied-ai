@@ -1,6 +1,10 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**'] # a version tag runs release.yml, which calls this workflow
+  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -38,7 +42,7 @@ jobs:
         working-directory: sdk
       - run: uv run pytest
         working-directory: sdk
-      - run: uv build
+      - run: uv build --clear --no-create-gitignore
         working-directory: sdk
       - run: uv run python ../.github/scripts/smoke_wheel.py dist
         working-directory: sdk

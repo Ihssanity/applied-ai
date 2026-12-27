@@ -23,7 +23,7 @@ from typing import Any
 from uuid import uuid4
 
 from kernvix._json import finite, unique_keys
-from kernvix.errors import ConfigError, HandlerTimeout
+from kernvix.errors import ConfigError, HandlerTimeout, _setting_error
 
 __all__ = ["App", "Run", "RunResult", "Usage", "current_run"]
 
@@ -279,18 +279,18 @@ class App:
         on_shutdown: Callable[[], object] | None = None,
     ) -> None:
         if not callable(handler):
-            raise ConfigError("handler: must be callable")
+            raise _setting_error("handler: must be callable")
         for argument, value in (("name", name), ("version", version)):
             if not isinstance(value, str) or not value or not value.isprintable():
-                raise ConfigError(f"{argument}: must be non-empty printable text")
+                raise _setting_error(f"{argument}: must be non-empty printable text")
         if http_timeout_s is not None and not (
             type(http_timeout_s) in (int, float) and 0 < http_timeout_s <= sys.float_info.max
         ):
-            raise ConfigError("http_timeout_s: must be a positive number")
+            raise _setting_error("http_timeout_s: must be a positive number")
         if http_token_env is not None and not (
             isinstance(http_token_env, str) and http_token_env.isidentifier()
         ):
-            raise ConfigError("http_token_env: must be the name of an environment variable")
+            raise _setting_error("http_token_env: must be the name of an environment variable")
         self.name = name
         self.version = version
         self.http_timeout_s = http_timeout_s

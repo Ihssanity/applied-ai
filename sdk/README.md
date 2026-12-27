@@ -22,7 +22,7 @@ No model has been called and nothing has been deployed by this project.
 
 ## Install and try it
 
-Kernvix is not published yet, so install it from this repository, preferably in a fresh virtual
+New here? Follow the [quickstart](docs/quickstart.md). Kernvix is not published yet, so install it from this repository, preferably in a fresh virtual
 environment. From the repository root:
 
 ```console
@@ -518,6 +518,9 @@ kernvix run service:app --port 8000
 `MODULE:APP` is imported from the current folder, which runs that code. `--input` makes one call
 and prints one JSON result on stdout; it needs no server package. Anything the handler prints goes
 to stderr. A handler failure exits 1 with its category and exception type, never its message.
+An application that cannot be imported exits 2 the same way: the setting messages of `App(...)`
+and `GroqProvider(...)` are shown, what your code raises is not. Print a diagnostic of your own if you want one, naming
+settings and never values.
 
 ### Over HTTP
 
@@ -662,7 +665,7 @@ uv run pytest
 uv run ruff check . ../examples ../.github/scripts
 uv run ruff format --check . ../examples ../.github/scripts
 uv run mypy
-uv build
+uv build --clear --no-create-gitignore
 uv run python ../.github/scripts/smoke_wheel.py dist
 uv run python ../.github/scripts/check_links.py
 ```

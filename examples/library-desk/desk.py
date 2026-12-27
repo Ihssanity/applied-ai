@@ -16,7 +16,9 @@ async def answer(question: dict[str, str]) -> dict[str, str]:
     run = current_run()
     if run is not None:  # the fake reports no token counts, so none are recorded
         run.add_usage(
-            model=reply.model,
+            # A label of our own, because it is logged: a provider's answer is not trusted.
+            # GroqProvider records its usage itself, so drop this call if you swap it in.
+            model="fake",
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
         )

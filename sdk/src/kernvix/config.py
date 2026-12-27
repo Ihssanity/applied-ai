@@ -62,7 +62,7 @@ def _checked(key: str, value: Any, source: str, *, text: bool) -> Any:
 def _file(directory: Path) -> dict[str, Any]:
     path = directory / CONFIG_FILE
     try:
-        content = tomllib.loads(path.read_text(encoding="utf-8"))
+        content = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return {}
     except OSError:

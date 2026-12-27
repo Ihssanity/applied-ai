@@ -1,0 +1,109 @@
+# Builds and tests a release candidate. It publishes nothing: no PyPI upload, no GitHub release
+# and no tag. Push a version tag only after the owners approve it; "Run workflow" rehearses it.
+name: Release candidate
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source-checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The tag must be "v" and the package version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('sdk/pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          fi
+      - run: python -m pip install uv
+      - run: uv build --no-create-gitignore --out-dir ../dist
+        working-directory: sdk
+      - run: sha256sum *.whl *.tar.gz > SHA256SUMS
+        working-directory: dist
+      - name: Exactly one wheel and one sdist of this version
+        run: python .github/scripts/smoke_wheel.py --check dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: untested-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # The files built above, unchanged, on every supported combination. The source is checked out
+  # for the tests and examples only; pytest refuses to import kernvix from it.
+  artifact-tests:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.12', '3.13', '3.14']
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: untested-build
+          path: dist
+      - run: python .github/scripts/smoke_wheel.py --check dist
+      - run: python .github/scripts/smoke_wheel.py dist
+      - run: python -m pip install uv
+      - run: uv venv "$RUNNER_TEMP/wheel"
+      - run: uv pip install --python "$RUNNER_TEMP/wheel" "$(echo dist/*.whl)[serve]" pytest fastapi
+      - name: Test suite against the installed wheel
+        working-directory: sdk
+        env:
+          KERNVIX_REQUIRE_INSTALLED: '1'
+        run: |
+          scripts=bin
+          if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; fi
+          "$RUNNER_TEMP/wheel/$scripts/python" -m pytest
+
+  candidate:
+    needs: [source-checks, artifact-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: untested-build
+          path: dist
+      - run: python .github/scripts/smoke_wheel.py --check dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernvix-candidate-${{ github.sha }}
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
