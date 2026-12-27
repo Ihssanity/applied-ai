@@ -2,6 +2,9 @@
 
 The Python SDK of this repository. Requires Python 3.12 or later.
 
+This is `0.1.0rc1`, a local release candidate with a frozen interface: see
+[compatibility and versions](docs/compatibility.md). It is not published.
+
 ## What works today
 
 - Versioned contracts and strict loading for evaluation datasets, saved results and corpus inventories.
@@ -669,5 +672,8 @@ uv build --clear --no-create-gitignore
 uv run python ../.github/scripts/smoke_wheel.py dist
 uv run python ../.github/scripts/check_links.py
 ```
+
+[Benchmarks](benchmarks/README.md) time offline evaluation on synthetic data, and
+[the native gate](docs/native-gate.md) says what a Rust component would have to achieve.
 
 The SDK is available under the [Apache License 2.0](LICENSE).

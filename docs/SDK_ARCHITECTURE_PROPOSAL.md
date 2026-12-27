@@ -364,7 +364,7 @@ Precedence: arguments > environment > `kernvix.toml` > defaults.
 | `GROQ_API_KEY` | M4. Never logged or stored |
 | `PORT` | Set by the hosting platform |
 
-`kernvix.toml` is read from the current folder and takes `port`, `timeout_s`, `log_level` and `log_format`; other keys are errors. The provider and key variables arrive with M4.
+`kernvix.toml` is read from the current folder and takes `port`, `timeout_s`, `log_level` and `log_format`; other keys are errors. `KERNVIX_PROVIDER` and `KERNVIX_MODEL` were not implemented: an app chooses its own provider. The implemented settings are listed in [compatibility](../sdk/docs/compatibility.md#settings).
 
 No automatic `.env` loading: use the shell, `docker --env-file` or the platform. Validation errors must not echo values (Pydantic's `hide_input_in_errors`), and secrets are never printed by `doctor`.
 
@@ -728,6 +728,8 @@ Earlier check, under the former name:
 
 Scoring tens of cases is dominated by file parsing and Python object work, so I expect no hot spot that meets the plan's gate (2× component, 10% end-to-end). Plan for the outcome the plan already allows: a small parity-tested prototype (text normalisation for `answer_checks` over a large synthetic batch), a recorded benchmark, and probably "defer". Keeping it a separate distribution (D11) means no effect on the main package. Nothing is created before week 11.
 
+**Measured in M7** ([benchmarks](../sdk/benchmarks/README.md)): no component can be expected to meet the gate on every supported Python. Text normalisation, about 5.5% of an end-to-end run, stays the learning prototype; a shipping speedup is very unlikely.
+
 ---
 
 ## 12. Testing and release strategy
@@ -883,7 +885,7 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 | Acceptance | [plan] §5 checklist rehearsed and recorded |
 | Excludes | New features |
 
-### M7 — Freeze and baseline (week 10)
+### M7 — Freeze and baseline (week 10) — implemented offline, awaiting review
 
 | | |
 |---|---|
@@ -899,6 +901,13 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 ### Protected block (weeks 11–12)
 
 Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebuilt artifacts, deployment and rollback re-verification, sign-off. **No new features and no carried-over milestone work**; slipped features are cut instead [plan] §1, §7.
+
+Not started. Order of work:
+
+1. **Week 11.** Repeat the Python baseline on the prototype machine. Build the text-normalisation prototype as a separate distribution (D11), with a Python fallback.
+2. **Week 11.** Prove parity: equal results to `_normalize` over every code point and the benchmark and seeded fixtures (Arabic and other Unicode, format characters, empty and very long text), and unchanged report bytes, on each Python's Unicode version. Then compare timings against [the native gate](../sdk/docs/native-gate.md), on 3.12 and newer.
+3. **Week 12.** Package and install on Windows and Linux, rerun the regression suite, artifact smoke and containers, and do the live checks only if approved.
+4. **Week 12.** Both owners record ship or defer, and sign off the release.
 
 ---
 

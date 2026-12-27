@@ -31,8 +31,8 @@ Things you had to guess, or that the quickstart got wrong:
 ## Still to be decided by the owners
 
 - Release thresholds. `gates.toml` in the example is illustrative.
-- The first release version and the compatibility policy. `0.0.0` is for offline rehearsal only,
-  not a public release. Reports record it as `evaluator_version` and `compare` refuses different
-  ones, so with the new version the saved results are scored again to form a new baseline, and
-  version-bound tests and docs are updated with it.
+- The first release version, and approval of the [compatibility policy](compatibility.md).
+  `0.1.0rc1` is a local candidate, not a public release. Reports record it as `evaluator_version`
+  and `compare` refuses different ones, so a changed version means scoring the saved results
+  again to form a new baseline.
 - Course integration and any course-coupled fixtures.

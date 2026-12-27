@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kernvix"
-version = "0.0.0"
+version = "0.1.0rc1"
 description = "Offline RAG evaluation and a small runtime for applied AI applications"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -39,5 +39,6 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "../examples", "../.github/scripts"]
+files = ["src", "tests", "benchmarks", "../examples", "../.github/scripts"]
+mypy_path = "benchmarks"
 plugins = ["pydantic.mypy"]

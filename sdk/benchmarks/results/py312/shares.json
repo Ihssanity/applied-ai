@@ -1,0 +1,85 @@
+{
+  "command": "bench.py share --sizes 500,5000 --answer-words 60 --warmup 2 --repeats 5",
+  "seed": 20261228,
+  "k": 5,
+  "answer_words": 60,
+  "environment": {
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "logical_cpus": 12,
+    "python": "CPython 3.12.10",
+    "kernvix": "0.1.0rc1",
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "git_revision": "514941a5ceace74aa0e6782e5d687f0a479abb14",
+    "git_dirty": true,
+    "source_sha256": "ed19b2078c6bfe8789eecf14a31b49d56fbe032abfa9d6cfd818414a674e5f36"
+  },
+  "workloads": [
+    {
+      "cases": 500,
+      "input_bytes": {
+        "cases.jsonl": 169790,
+        "corpus.json": 8566,
+        "baseline.jsonl": 961259,
+        "candidate.jsonl": 877224
+      },
+      "input_sha256": {
+        "cases.jsonl": "ac1b61456acd4636ad85fe3eaabce7496f11be69ccd882f190278ef574c38c88",
+        "corpus.json": "b59c08819d923acacd6f3c8d5364c200f78a50f750843df49d8acc1a12969e53",
+        "baseline.jsonl": "c6e74af5b9485873feac716dad6f5a4e9cc50ec5137fba29603a9df799542acc",
+        "candidate.jsonl": "771adbd5388036a49aa50cc49389d4250fcd02943d5b3e756506937b32293edb"
+      },
+      "shares": {
+        "normalize": {
+          "share": 0.0537,
+          "ms_per_run": 75.107,
+          "calls_per_run": 5250
+        },
+        "indented_json": {
+          "share": 0.1285,
+          "ms_per_run": 179.717,
+          "calls_per_run": 5
+        },
+        "printable": {
+          "share": 0.0469,
+          "ms_per_run": 65.565,
+          "calls_per_run": 8786
+        }
+      }
+    },
+    {
+      "cases": 5000,
+      "input_bytes": {
+        "cases.jsonl": 1696816,
+        "corpus.json": 85066,
+        "baseline.jsonl": 9627273,
+        "candidate.jsonl": 8783121
+      },
+      "input_sha256": {
+        "cases.jsonl": "fde87cf44afea7727a0c2b877b3fc309165fffa929f5a509cc98ec16ccd99772",
+        "corpus.json": "d7244a5fcdce493dc7d710bcd708208cf8080f8c68de8c3d0acc5c8355894a4f",
+        "baseline.jsonl": "bc4ccd3153ddd65f35b3634bd3e05367bc434b723922b2816a06c1de131d242b",
+        "candidate.jsonl": "8aeef46239559b0230e209f78b6d655a2558fd396c0b48236c8c6daadab4d5d5"
+      },
+      "shares": {
+        "normalize": {
+          "share": 0.0561,
+          "ms_per_run": 992.616,
+          "calls_per_run": 52500
+        },
+        "indented_json": {
+          "share": 0.1157,
+          "ms_per_run": 2045.608,
+          "calls_per_run": 5
+        },
+        "printable": {
+          "share": 0.0401,
+          "ms_per_run": 708.541,
+          "calls_per_run": 87086
+        }
+      }
+    }
+  ]
+}

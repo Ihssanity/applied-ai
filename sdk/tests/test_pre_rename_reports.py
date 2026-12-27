@@ -2,6 +2,8 @@
 
 The files in ``data/pre_rename`` were written by the SDK at commit fb1f47a, when it was still
 ``applied_ai``: two seeded examples, and one whose case and system names look like its command.
+They record evaluator version 0.0.0. They still compare and gate among themselves, and never with
+a report another version scored: the results are scored again instead.
 """
 
 from __future__ import annotations
@@ -14,14 +16,17 @@ from typing import Any
 
 import pytest
 
+from kernvix import __version__
 from kernvix.cli import main
-from kernvix.errors import SchemaError
+from kernvix.errors import IncompatibleError, SchemaError
 from kernvix.evaluation import (
     Report,
+    check_gates,
     compare,
     evaluate,
     load_corpus,
     load_dataset,
+    load_gates,
     load_report,
     load_results,
 )
@@ -29,6 +34,7 @@ from kernvix.evaluation import (
 OLD = Path(__file__).parent / "data" / "pre_rename"
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "standalone-eval"
 SEEDED = EXAMPLE / "seeded"
+OLD_VERSION = "0.0.0"
 NAMES = ["baseline", "broken-c-generation", "command-like-text"]
 
 
@@ -87,38 +93,91 @@ def test_a_current_report_still_loads(tmp_path: Path) -> None:
     assert load_report(tmp_path / "report.json").to_json() == report.to_json()
 
 
+@pytest.mark.parametrize("name", ["baseline", "broken-c-generation"])
+def test_scoring_again_changes_only_the_version_and_the_checksum(name: str) -> None:
+    old, new = original(name), current(name).to_dict()
+    for item in old["diagnostics"]:  # the command was renamed with the package
+        item["reproduce"][1] = item["reproduce"][1].replace("applied-ai ", "kernvix ")
+    assert (old.pop("evaluator_version"), new.pop("evaluator_version")) == (
+        OLD_VERSION,
+        __version__,
+    )
+    assert old.pop("content_sha256") != new.pop("content_sha256")
+    assert new == old
+
+
+def assert_regression(baseline: Report, candidate: Report) -> None:
+    comparison = compare(baseline, candidate)
+    assert any(change.transition == "regressed" for change in comparison.changes)
+    assert comparison.baseline["report_sha256"] == baseline.content_sha256()
+    assert comparison.candidate["report_sha256"] == candidate.content_sha256()
+    gates = load_gates(SEEDED / "gates.toml")
+    assert not check_gates(candidate, gates, baseline=baseline).passed
+
+
+def test_old_reports_still_compare_and_gate_with_each_other() -> None:
+    assert_regression(
+        load_report(OLD / "baseline.json"), load_report(OLD / "broken-c-generation.json")
+    )
+
+
+def test_new_reports_compare_and_gate() -> None:
+    assert __version__ != OLD_VERSION
+    assert_regression(current("baseline"), current("broken-c-generation"))
+
+
 @pytest.mark.parametrize("old", ["baseline", "candidate"])
-def test_old_and_new_reports_compare_and_show_the_regression(old: str) -> None:
+def test_old_and_new_reports_are_not_compared(old: str) -> None:
     baseline = current("baseline")
     candidate = current("broken-c-generation")
     if old == "baseline":
         baseline = load_report(OLD / "baseline.json")
     else:
         candidate = load_report(OLD / "broken-c-generation.json")
-    comparison = compare(baseline, candidate)
-    assert any(change.transition == "regressed" for change in comparison.changes)
-    assert comparison.baseline["report_sha256"] == baseline.content_sha256()
-    assert comparison.candidate["report_sha256"] == candidate.content_sha256()
+    with pytest.raises(IncompatibleError, match="different evaluator version"):
+        compare(baseline, candidate)
 
 
-@pytest.mark.parametrize(
-    ("baseline", "results", "code"),
-    [
-        ("baseline", "broken-c-generation", 1),  # the gates still fail on a regression
-        ("baseline", "repaired", 0),
-        ("broken-c-generation", "repaired", 0),
-    ],
-)
-def test_an_old_report_works_as_a_baseline(
-    baseline: str, results: str, code: int, tmp_path: Path
-) -> None:
+def gated_run(baseline: Path, results: str, out: Path) -> int:
     arguments = ["eval", "run", str(EXAMPLE / "cases.jsonl"), str(SEEDED / f"{results}.jsonl")]
     arguments += ["--corpus", str(EXAMPLE / "corpus.json"), "--k", "2"]
-    arguments += ["--baseline", str(OLD / f"{baseline}.json")]
-    arguments += ["--gates", str(SEEDED / "gates.toml"), "--out", str(tmp_path)]
-    assert main(arguments) == code
+    arguments += ["--baseline", str(baseline)]
+    arguments += ["--gates", str(SEEDED / "gates.toml"), "--out", str(out)]
+    return main(arguments)
+
+
+BASELINES = [
+    ("baseline", "broken-c-generation", 1),  # the gates fail on a regression
+    ("baseline", "repaired", 0),
+    ("broken-c-generation", "repaired", 0),
+]
+
+
+@pytest.mark.parametrize(("baseline", "results", "code"), BASELINES)
+def test_an_old_report_is_a_baseline_for_its_own_version(
+    baseline: str, results: str, code: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a test can score as the old version: there is no public setting for it.
+    monkeypatch.setattr("kernvix.evaluation.runner.__version__", OLD_VERSION)
+    assert gated_run(OLD / f"{baseline}.json", results, tmp_path) == code
     written = json.loads((tmp_path / "comparison.json").read_bytes())
     assert written["baseline"]["report_sha256"] == original(baseline)["content_sha256"]
+
+
+@pytest.mark.parametrize(("baseline", "results", "code"), BASELINES)
+def test_a_baseline_scored_again_gates_the_new_version(
+    baseline: str, results: str, code: int, tmp_path: Path
+) -> None:
+    current(baseline).save(tmp_path / "baseline")
+    assert gated_run(tmp_path / "baseline" / "report.json", results, tmp_path / "out") == code
+
+
+def test_an_old_baseline_is_refused_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert gated_run(OLD / "baseline.json", "repaired", tmp_path) == 2
+    assert "different evaluator version" in capsys.readouterr().err
+    assert not (tmp_path / "comparison.json").exists()
 
 
 def case_of(data: dict[str, Any]) -> dict[str, Any]:

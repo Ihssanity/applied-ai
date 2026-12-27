@@ -1,0 +1,324 @@
+{
+  "command": "bench.py time --sizes 20,500,5000 --answer-words 60 --warmup 1 --repeats 10",
+  "seed": 20261228,
+  "k": 5,
+  "answer_words": 60,
+  "environment": {
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "logical_cpus": 12,
+    "python": "CPython 3.12.10",
+    "kernvix": "0.1.0rc1",
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "git_revision": "514941a5ceace74aa0e6782e5d687f0a479abb14",
+    "git_dirty": true,
+    "source_sha256": "ed19b2078c6bfe8789eecf14a31b49d56fbe032abfa9d6cfd818414a674e5f36"
+  },
+  "workloads": [
+    {
+      "cases": 20,
+      "input_bytes": {
+        "cases.jsonl": 6941,
+        "corpus.json": 406,
+        "baseline.jsonl": 36969,
+        "candidate.jsonl": 33773
+      },
+      "input_sha256": {
+        "cases.jsonl": "9524d225e1cc1ed5cb44f53954772b59d9a46a230fd2ff5ed2b5ea0c5f9585e8",
+        "corpus.json": "9b75b2a6421f5b8da07a503525ca1b6acc9bf70626f0c5e6e6a9bfa92538fe43",
+        "baseline.jsonl": "fe91a019b5194209774e9a096164dcb5c992445c41597ad1047e7e7fd24eaf0d",
+        "candidate.jsonl": "bc30911491fddd4480c542391b9660e8e29a4c189ee1deff2437c0f96a37c254"
+      },
+      "phases": {
+        "end_to_end_process": {
+          "median_ms": 444.07,
+          "min_ms": 416.154,
+          "p25_ms": 432.267,
+          "p75_ms": 455.279,
+          "max_ms": 470.063
+        },
+        "end_to_end_in_process": {
+          "median_ms": 92.576,
+          "min_ms": 87.419,
+          "p25_ms": 89.503,
+          "p75_ms": 105.65,
+          "max_ms": 123.705
+        },
+        "load_inputs": {
+          "median_ms": 3.76,
+          "min_ms": 3.351,
+          "p25_ms": 3.393,
+          "p75_ms": 4.001,
+          "max_ms": 4.905
+        },
+        "evaluate": {
+          "median_ms": 5.654,
+          "min_ms": 5.564,
+          "p25_ms": 5.575,
+          "p75_ms": 5.797,
+          "max_ms": 6.179
+        },
+        "render_report": {
+          "median_ms": 8.102,
+          "min_ms": 7.85,
+          "p25_ms": 7.938,
+          "p75_ms": 8.213,
+          "max_ms": 8.438
+        },
+        "save_report": {
+          "median_ms": 10.478,
+          "min_ms": 10.273,
+          "p25_ms": 10.366,
+          "p75_ms": 11.597,
+          "max_ms": 14.014
+        },
+        "load_baseline_report": {
+          "median_ms": 14.42,
+          "min_ms": 12.344,
+          "p25_ms": 12.976,
+          "p75_ms": 18.659,
+          "max_ms": 26.747
+        },
+        "compare_and_gates": {
+          "median_ms": 14.523,
+          "min_ms": 13.967,
+          "p25_ms": 14.232,
+          "p75_ms": 15.004,
+          "max_ms": 15.582
+        },
+        "component_answer_checks": {
+          "median_ms": 0.99,
+          "min_ms": 0.959,
+          "p25_ms": 0.975,
+          "p75_ms": 1.001,
+          "max_ms": 1.021
+        },
+        "component_normalize": {
+          "median_ms": 0.946,
+          "min_ms": 0.918,
+          "p25_ms": 0.936,
+          "p75_ms": 0.948,
+          "max_ms": 1.051
+        },
+        "component_report_json": {
+          "median_ms": 2.217,
+          "min_ms": 2.107,
+          "p25_ms": 2.15,
+          "p75_ms": 2.346,
+          "max_ms": 2.488
+        },
+        "component_printable": {
+          "median_ms": 2.465,
+          "min_ms": 2.309,
+          "p25_ms": 2.422,
+          "p75_ms": 2.772,
+          "max_ms": 2.918
+        }
+      }
+    },
+    {
+      "cases": 500,
+      "input_bytes": {
+        "cases.jsonl": 169790,
+        "corpus.json": 8566,
+        "baseline.jsonl": 961259,
+        "candidate.jsonl": 877224
+      },
+      "input_sha256": {
+        "cases.jsonl": "ac1b61456acd4636ad85fe3eaabce7496f11be69ccd882f190278ef574c38c88",
+        "corpus.json": "b59c08819d923acacd6f3c8d5364c200f78a50f750843df49d8acc1a12969e53",
+        "baseline.jsonl": "c6e74af5b9485873feac716dad6f5a4e9cc50ec5137fba29603a9df799542acc",
+        "candidate.jsonl": "771adbd5388036a49aa50cc49389d4250fcd02943d5b3e756506937b32293edb"
+      },
+      "phases": {
+        "end_to_end_process": {
+          "median_ms": 1598.683,
+          "min_ms": 1520.068,
+          "p25_ms": 1537.632,
+          "p75_ms": 1662.666,
+          "max_ms": 1845.563
+        },
+        "end_to_end_in_process": {
+          "median_ms": 1285.26,
+          "min_ms": 1224.559,
+          "p25_ms": 1234.476,
+          "p75_ms": 1322.628,
+          "max_ms": 1343.234
+        },
+        "load_inputs": {
+          "median_ms": 84.236,
+          "min_ms": 77.641,
+          "p25_ms": 78.047,
+          "p75_ms": 90.433,
+          "max_ms": 116.451
+        },
+        "evaluate": {
+          "median_ms": 152.668,
+          "min_ms": 140.59,
+          "p25_ms": 147.977,
+          "p75_ms": 162.421,
+          "max_ms": 167.58
+        },
+        "render_report": {
+          "median_ms": 186.917,
+          "min_ms": 175.374,
+          "p25_ms": 178.845,
+          "p75_ms": 199.601,
+          "max_ms": 241.636
+        },
+        "save_report": {
+          "median_ms": 180.657,
+          "min_ms": 170.885,
+          "p25_ms": 173.458,
+          "p75_ms": 184.003,
+          "max_ms": 195.385
+        },
+        "load_baseline_report": {
+          "median_ms": 317.168,
+          "min_ms": 292.364,
+          "p25_ms": 303.474,
+          "p75_ms": 355.43,
+          "max_ms": 411.873
+        },
+        "compare_and_gates": {
+          "median_ms": 323.589,
+          "min_ms": 306.048,
+          "p25_ms": 315.746,
+          "p75_ms": 359.829,
+          "max_ms": 398.408
+        },
+        "component_answer_checks": {
+          "median_ms": 25.322,
+          "min_ms": 24.212,
+          "p25_ms": 24.609,
+          "p75_ms": 25.907,
+          "max_ms": 30.498
+        },
+        "component_normalize": {
+          "median_ms": 27.456,
+          "min_ms": 24.703,
+          "p25_ms": 25.728,
+          "p75_ms": 27.691,
+          "max_ms": 30.08
+        },
+        "component_report_json": {
+          "median_ms": 59.139,
+          "min_ms": 49.109,
+          "p25_ms": 55.845,
+          "p75_ms": 63.829,
+          "max_ms": 77.259
+        },
+        "component_printable": {
+          "median_ms": 69.912,
+          "min_ms": 61.582,
+          "p25_ms": 64.93,
+          "p75_ms": 74.246,
+          "max_ms": 89.153
+        }
+      }
+    },
+    {
+      "cases": 5000,
+      "input_bytes": {
+        "cases.jsonl": 1696816,
+        "corpus.json": 85066,
+        "baseline.jsonl": 9627273,
+        "candidate.jsonl": 8783121
+      },
+      "input_sha256": {
+        "cases.jsonl": "fde87cf44afea7727a0c2b877b3fc309165fffa929f5a509cc98ec16ccd99772",
+        "corpus.json": "d7244a5fcdce493dc7d710bcd708208cf8080f8c68de8c3d0acc5c8355894a4f",
+        "baseline.jsonl": "bc4ccd3153ddd65f35b3634bd3e05367bc434b723922b2816a06c1de131d242b",
+        "candidate.jsonl": "8aeef46239559b0230e209f78b6d655a2558fd396c0b48236c8c6daadab4d5d5"
+      },
+      "phases": {
+        "end_to_end_process": {
+          "median_ms": 13949.111,
+          "min_ms": 13367.744,
+          "p25_ms": 13421.124,
+          "p75_ms": 14803.527,
+          "max_ms": 15024.89
+        },
+        "end_to_end_in_process": {
+          "median_ms": 14023.478,
+          "min_ms": 13100.044,
+          "p25_ms": 13450.023,
+          "p75_ms": 14481.275,
+          "max_ms": 15656.355
+        },
+        "load_inputs": {
+          "median_ms": 940.721,
+          "min_ms": 741.867,
+          "p25_ms": 763.668,
+          "p75_ms": 1009.653,
+          "max_ms": 1046.868
+        },
+        "evaluate": {
+          "median_ms": 1875.66,
+          "min_ms": 1779.719,
+          "p25_ms": 1843.737,
+          "p75_ms": 2044.238,
+          "max_ms": 2102.455
+        },
+        "render_report": {
+          "median_ms": 2311.711,
+          "min_ms": 2115.734,
+          "p25_ms": 2174.553,
+          "p75_ms": 2378.436,
+          "max_ms": 2478.908
+        },
+        "save_report": {
+          "median_ms": 2358.834,
+          "min_ms": 2157.67,
+          "p25_ms": 2192.399,
+          "p75_ms": 2408.553,
+          "max_ms": 2437.684
+        },
+        "load_baseline_report": {
+          "median_ms": 3752.07,
+          "min_ms": 3550.321,
+          "p25_ms": 3649.488,
+          "p75_ms": 3927.588,
+          "max_ms": 4259.203
+        },
+        "compare_and_gates": {
+          "median_ms": 3431.851,
+          "min_ms": 3307.577,
+          "p25_ms": 3342.929,
+          "p75_ms": 3510.843,
+          "max_ms": 3556.719
+        },
+        "component_answer_checks": {
+          "median_ms": 254.37,
+          "min_ms": 243.022,
+          "p25_ms": 245.827,
+          "p75_ms": 257.936,
+          "max_ms": 266.9
+        },
+        "component_normalize": {
+          "median_ms": 234.956,
+          "min_ms": 225.488,
+          "p25_ms": 232.747,
+          "p75_ms": 246.213,
+          "max_ms": 254.307
+        },
+        "component_report_json": {
+          "median_ms": 519.162,
+          "min_ms": 489.034,
+          "p25_ms": 508.039,
+          "p75_ms": 537.149,
+          "max_ms": 564.267
+        },
+        "component_printable": {
+          "median_ms": 557.224,
+          "min_ms": 544.844,
+          "p25_ms": 551.777,
+          "p75_ms": 568.857,
+          "max_ms": 571.12
+        }
+      }
+    }
+  ]
+}

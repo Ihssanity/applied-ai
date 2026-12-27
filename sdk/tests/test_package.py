@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -76,7 +77,7 @@ def test_procurement_demo_output_is_unchanged() -> None:
         check=True,
     )
     assert done.stdout.splitlines() == [
-        "Kernvix SDK 0.0.0",
+        f"Kernvix SDK {version('kernvix')}",
         "REQ-001: Ready for review",
         "REQ-002: Missing required quote",
     ]

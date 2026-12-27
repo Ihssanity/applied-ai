@@ -16,7 +16,7 @@ Windows PowerShell:
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip wheel --no-deps .\sdk -w dist
-python -m pip install .\dist\kernvix-0.0.0-py3-none-any.whl
+python -m pip install .\dist\kernvix-0.1.0rc1-py3-none-any.whl
 ```
 
 Linux:
@@ -25,7 +25,7 @@ Linux:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip wheel --no-deps ./sdk -w dist
-python -m pip install ./dist/kernvix-0.0.0-py3-none-any.whl
+python -m pip install ./dist/kernvix-0.1.0rc1-py3-none-any.whl
 ```
 
 - Given a wheel file? Skip the `pip wheel` line and install that file.
@@ -50,7 +50,7 @@ The base install evaluates files, calls an `App` from Python and runs it once wi
 Quote the brackets:
 
 ```console
-python -m pip install "./dist/kernvix-0.0.0-py3-none-any.whl[serve]"
+python -m pip install "./dist/kernvix-0.1.0rc1-py3-none-any.whl[serve]"
 ```
 
 ## 2. Run an example

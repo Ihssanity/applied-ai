@@ -1,0 +1,322 @@
+{
+  "command": "bench.py profile --sizes 5000 --answer-words 60 --warmup 2 --repeats 15",
+  "seed": 20261228,
+  "k": 5,
+  "answer_words": 60,
+  "environment": {
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "logical_cpus": 12,
+    "python": "CPython 3.14.7",
+    "kernvix": "0.1.0rc1",
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "git_revision": "514941a5ceace74aa0e6782e5d687f0a479abb14",
+    "git_dirty": true,
+    "source_sha256": "ed19b2078c6bfe8789eecf14a31b49d56fbe032abfa9d6cfd818414a674e5f36"
+  },
+  "workloads": [
+    {
+      "cases": 5000,
+      "input_bytes": {
+        "cases.jsonl": 1696816,
+        "corpus.json": 85066,
+        "baseline.jsonl": 9627273,
+        "candidate.jsonl": 8783121
+      },
+      "input_sha256": {
+        "cases.jsonl": "fde87cf44afea7727a0c2b877b3fc309165fffa929f5a509cc98ec16ccd99772",
+        "corpus.json": "d7244a5fcdce493dc7d710bcd708208cf8080f8c68de8c3d0acc5c8355894a4f",
+        "baseline.jsonl": "bc4ccd3153ddd65f35b3634bd3e05367bc434b723922b2816a06c1de131d242b",
+        "candidate.jsonl": "8aeef46239559b0230e209f78b6d655a2558fd396c0b48236c8c6daadab4d5d5"
+      },
+      "profile": {
+        "by_self_time": [
+          {
+            "function": "report.py:52:_thaw",
+            "calls": 1701984,
+            "self_ms": 2172.9,
+            "cumulative_ms": 2686.8,
+            "self_share": 0.068
+          },
+          {
+            "function": "encoder.py:207:iterencode",
+            "calls": 27519,
+            "self_ms": 2082.3,
+            "cumulative_ms": 2082.3,
+            "self_share": 0.065
+          },
+          {
+            "function": "~:0:<method 'join' of 'str' objects>",
+            "calls": 247557,
+            "self_ms": 1977.5,
+            "cumulative_ms": 6436.6,
+            "self_share": 0.062
+          },
+          {
+            "function": "errors.py:21:<genexpr>",
+            "calls": 7500296,
+            "self_ms": 1971.6,
+            "cumulative_ms": 2957.9,
+            "self_share": 0.062
+          },
+          {
+            "function": "~:0:<built-in method builtins.sum>",
+            "calls": 1819,
+            "self_ms": 1265.9,
+            "cumulative_ms": 2640.6,
+            "self_share": 0.04
+          },
+          {
+            "function": "~:0:<built-in method builtins.isinstance>",
+            "calls": 7980397,
+            "self_ms": 1191.9,
+            "cumulative_ms": 1192.3,
+            "self_share": 0.037
+          },
+          {
+            "function": "schema.py:138:<genexpr>",
+            "calls": 3596843,
+            "self_ms": 1009.6,
+            "cumulative_ms": 1477.4,
+            "self_share": 0.032
+          },
+          {
+            "function": "~:0:<method 'isprintable' of 'str' objects>",
+            "calls": 7413210,
+            "self_ms": 986.3,
+            "cumulative_ms": 986.3,
+            "self_share": 0.031
+          },
+          {
+            "function": "schema.py:43:<genexpr>",
+            "calls": 2911926,
+            "self_ms": 972.6,
+            "cumulative_ms": 1365.1,
+            "self_share": 0.03
+          },
+          {
+            "function": "schema.py:83:_require_utf8",
+            "calls": 1533388,
+            "self_ms": 965.8,
+            "cumulative_ms": 1663.5,
+            "self_share": 0.03
+          },
+          {
+            "function": "~:0:<built-in method unicodedata.category>",
+            "calls": 6528769,
+            "self_ms": 902.6,
+            "cumulative_ms": 902.6,
+            "self_share": 0.028
+          },
+          {
+            "function": "report.py:44:_freeze",
+            "calls": 609088,
+            "self_ms": 867.0,
+            "cumulative_ms": 1117.3,
+            "self_share": 0.027
+          },
+          {
+            "function": "report.py:99:<genexpr>",
+            "calls": 5521536,
+            "self_ms": 782.9,
+            "cumulative_ms": 782.9,
+            "self_share": 0.024
+          },
+          {
+            "function": "schema.py:76:_encodable",
+            "calls": 215717,
+            "self_ms": 752.3,
+            "cumulative_ms": 2827.2,
+            "self_share": 0.024
+          },
+          {
+            "function": "report.py:473:to_markdown",
+            "calls": 1,
+            "self_ms": 744.1,
+            "cumulative_ms": 5068.4,
+            "self_share": 0.023
+          },
+          {
+            "function": "~:0:<method 'validate_json' of 'pydantic_core._pydantic_core.SchemaValidator' objects>",
+            "calls": 9754,
+            "self_ms": 704.9,
+            "cumulative_ms": 3848.9,
+            "self_share": 0.022
+          },
+          {
+            "function": "diagnostics.py:81:diagnose",
+            "calls": 70000,
+            "self_ms": 610.5,
+            "cumulative_ms": 958.3,
+            "self_share": 0.019
+          },
+          {
+            "function": "schema.py:42:_safe_id",
+            "calls": 210966,
+            "self_ms": 609.0,
+            "cumulative_ms": 2387.3,
+            "self_share": 0.019
+          },
+          {
+            "function": "dataclasses.py:1508:_asdict_inner",
+            "calls": 600000,
+            "self_ms": 561.8,
+            "cumulative_ms": 1171.9,
+            "self_share": 0.018
+          },
+          {
+            "function": "decoder.py:351:raw_decode",
+            "calls": 9755,
+            "self_ms": 530.3,
+            "cumulative_ms": 695.7,
+            "self_share": 0.017
+          }
+        ],
+        "by_cumulative_time": [
+          {
+            "function": "bench.py:60:_quiet",
+            "calls": 1,
+            "self_ms": 0.1,
+            "cumulative_ms": 32391.1,
+            "self_share": 0.0
+          },
+          {
+            "function": "cli.py:512:main",
+            "calls": 1,
+            "self_ms": 0.0,
+            "cumulative_ms": 32391.0,
+            "self_share": 0.0
+          },
+          {
+            "function": "cli.py:498:_run",
+            "calls": 1,
+            "self_ms": 28.7,
+            "cumulative_ms": 32391.0,
+            "self_share": 0.001
+          },
+          {
+            "function": "cli.py:145:_evaluate",
+            "calls": 1,
+            "self_ms": 53.4,
+            "cumulative_ms": 32348.6,
+            "self_share": 0.002
+          },
+          {
+            "function": "saved.py:152:load_report",
+            "calls": 1,
+            "self_ms": 31.8,
+            "cumulative_ms": 8071.3,
+            "self_share": 0.001
+          },
+          {
+            "function": "~:0:<method 'join' of 'str' objects>",
+            "calls": 247557,
+            "self_ms": 1977.5,
+            "cumulative_ms": 6436.6,
+            "self_share": 0.062
+          },
+          {
+            "function": "report.py:553:save",
+            "calls": 1,
+            "self_ms": 9.3,
+            "cumulative_ms": 6192.2,
+            "self_share": 0.0
+          },
+          {
+            "function": "compare.py:350:compare",
+            "calls": 2,
+            "self_ms": 293.9,
+            "cumulative_ms": 5997.8,
+            "self_share": 0.009
+          },
+          {
+            "function": "report.py:416:_content",
+            "calls": 8,
+            "self_ms": 328.4,
+            "cumulative_ms": 5647.8,
+            "self_share": 0.01
+          },
+          {
+            "function": "report.py:408:content_sha256",
+            "calls": 6,
+            "self_ms": 89.3,
+            "cumulative_ms": 5508.0,
+            "self_share": 0.003
+          },
+          {
+            "function": "gates.py:180:check_gates",
+            "calls": 1,
+            "self_ms": 1.3,
+            "cumulative_ms": 5088.3,
+            "self_share": 0.0
+          },
+          {
+            "function": "report.py:473:to_markdown",
+            "calls": 1,
+            "self_ms": 744.1,
+            "cumulative_ms": 5068.4,
+            "self_share": 0.023
+          },
+          {
+            "function": "runner.py:39:evaluate",
+            "calls": 1,
+            "self_ms": 24.0,
+            "cumulative_ms": 4606.3,
+            "self_share": 0.001
+          },
+          {
+            "function": "report.py:202:_code",
+            "calls": 72286,
+            "self_ms": 194.9,
+            "cumulative_ms": 4347.4,
+            "self_share": 0.006
+          },
+          {
+            "function": "errors.py:19:_printable",
+            "calls": 87086,
+            "self_ms": 59.6,
+            "cumulative_ms": 4277.0,
+            "self_share": 0.002
+          },
+          {
+            "function": "saved.py:185:_rebuild",
+            "calls": 1,
+            "self_ms": 5.3,
+            "cumulative_ms": 4232.9,
+            "self_share": 0.0
+          },
+          {
+            "function": "saved.py:192:<genexpr>",
+            "calls": 5001,
+            "self_ms": 20.6,
+            "cumulative_ms": 4042.7,
+            "self_share": 0.001
+          },
+          {
+            "function": "saved.py:240:_case",
+            "calls": 5000,
+            "self_ms": 235.5,
+            "cumulative_ms": 4022.1,
+            "self_share": 0.007
+          },
+          {
+            "function": "main.py:802:model_validate_json",
+            "calls": 9754,
+            "self_ms": 8.3,
+            "cumulative_ms": 3857.2,
+            "self_share": 0.0
+          },
+          {
+            "function": "~:0:<method 'validate_json' of 'pydantic_core._pydantic_core.SchemaValidator' objects>",
+            "calls": 9754,
+            "self_ms": 704.9,
+            "cumulative_ms": 3848.9,
+            "self_share": 0.022
+          }
+        ]
+      }
+    }
+  ]
+}
