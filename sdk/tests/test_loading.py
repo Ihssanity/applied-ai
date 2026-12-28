@@ -107,7 +107,8 @@ def test_rejects_invalid_cases(
         ('{"id":"c1","query":"q","scenario":"s","metadata":{"x":NaN}}', "not allowed"),
         ('{"id":"c1","query":"q","scenario":"s","metadata":{"x":1e999}}', "not allowed"),
         ('{"id":"c1","query":"q","scenario":"s","metadata":{"x":' + "1" * 5000 + "}}", "too large"),
-        ("[" * 100_000, "too large or too deeply nested"),
+        # 3.14 bounds recursion by stack size: CI's 16 MiB stack parses 100,000 levels.
+        ("[" * 1_000_000, "too large or too deeply nested"),
         ('{"id":"c1","query":"\\ud800","scenario":"s"}', "hex escape at column"),
         (b'{"id":"\xff"}', "not valid UTF-8"),
     ],
