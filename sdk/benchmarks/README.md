@@ -122,3 +122,5 @@ would take roughly a 7x faster encoder to save 10%; on 3.13 and later the standa
 already does this in C. Its output must also match byte for byte, because checksums depend on it.
 
 On this evidence the expected outcome is **defer**, and ship the Python package.
+
+The prototype was then built and measured: **deferred**. See [the record](../native/README.md).

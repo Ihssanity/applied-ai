@@ -1,0 +1,18 @@
+[package]
+name = "kernvix-native-prototype"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Educational prototype: one part of kernvix text normalisation in Rust. Not shipped."
+
+[lib]
+name = "kernvix_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "0"
+
+[profile.release]
+lto = true
+codegen-units = 1

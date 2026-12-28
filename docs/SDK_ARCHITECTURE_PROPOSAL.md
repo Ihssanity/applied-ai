@@ -902,7 +902,7 @@ Weeks follow [plan] §6. **Definition of done for every milestone:** tests pass 
 
 Regression fixes, the Rust prototype and benchmark, cross-platform checks, rebuilt artifacts, deployment and rollback re-verification, sign-off. **No new features and no carried-over milestone work**; slipped features are cut instead [plan] §1, §7.
 
-Not started. Order of work:
+Offline part done, awaiting review (2026-12-28): the prototype is **deferred** ([record](../sdk/native/README.md)); [release readiness](../sdk/docs/release-readiness.md) lists what is open. Order of work:
 
 1. **Week 11.** Repeat the Python baseline on the prototype machine. Build the text-normalisation prototype as a separate distribution (D11), with a Python fallback.
 2. **Week 11.** Prove parity: equal results to `_normalize` over every code point and the benchmark and seeded fixtures (Arabic and other Unicode, format characters, empty and very long text), and unchanged report bytes, on each Python's Unicode version. Then compare timings against [the native gate](../sdk/docs/native-gate.md), on 3.12 and newer.
